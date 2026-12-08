@@ -492,6 +492,22 @@ app.whenReady().then(async () => {
     await js(`setStreamMode('off')`);
     await wait(700);
     check('Stream: Hide clears the stream', (await vJs(`document.querySelector('.sv-full').classList.contains('sv-off') && !document.querySelector('.sv-pip')`)) === true);
+    // the layout for each kind of thing, changed from the Stream row without opening Settings
+    await js(`$('#streamWhat').click()`);
+    await wait(400);
+    f = await js(`[!!$('.stream-pop'), $('.stream-pop .sl-note')?.textContent.includes('Back to Auto'), $('.stream-pop .sl-row.now .k')?.textContent, $('.stream-pop [data-k=media] .active')?.textContent].join(' | ')`);
+    check('the Stream row opens the layouts right there, marking what is on now', f === 'true | true | Photos & videosOn now | Corner', f);
+    await js(`$('#slAuto').click()`);
+    await wait(500);
+    await js(`$$('.stream-pop [data-k=media] button').find((b) => b.textContent === 'Side by side').click()`);
+    await wait(1000);
+    f = [await js(`S.settings.stream.media + ' | ' + $('#streamWhat').textContent + ' | ' + $('.stream-pop [data-k=media] .active').textContent`), await vJs(`!!document.querySelector('.sv-side:not(.out)')`)].join(' | ');
+    check('…and changing one goes to the stream straight away', f === 'side | Side by side for photos & videos | Side by side | true', f);
+    await shot(op, '22b-stream-layout-switcher');
+    await js(`$$('.stream-pop [data-k=media] button').find((b) => b.textContent === 'Corner').click()`);
+    await wait(1000);
+    check('…and back again', (await js(`S.settings.stream.media`)) === 'pip' && (await vJs(`!!document.querySelector('.sv-pip img')`)) === true);
+    await js(`closePop()`);
     await js(`setStreamMode('auto'); setPreviewTab('proj')`);
     const mfile = await js(`S.lib.media[1].file`);
     f = await vJs(`fetch('/data/${mfile}', { headers: { Range: 'bytes=0-99' } }).then(r => r.status + ' ' + r.headers.get('content-range'))`);

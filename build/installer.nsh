@@ -11,8 +11,9 @@
 
 ; Uninstalling: after the welcome page, a page asks whether to delete the library too (songs, playlists,
 ; themes, photos, videos, slides, Bibles, names and settings). The box starts unticked, so the library is
-; kept unless someone asks. When an update replaces the old version, its uninstaller runs silently with
-; --updated: the page is never shown then, and nothing of the library is touched.
+; kept unless someone asks. A last page says what is about to happen and starts only when Uninstall is clicked.
+; When an update replaces the old version, its uninstaller runs silently with --updated: these pages are never
+; shown then, and nothing of the library is touched.
 !macro customUnWelcomePage
   !insertmacro MUI_UNPAGE_WELCOME
 
@@ -51,6 +52,47 @@
   FunctionEnd
 
   UninstPage custom un.sanctumLibraryPage un.sanctumLibraryLeave
+
+  ; Then a confirmation: what is about to happen, and an Uninstall button. Nothing is removed before it is
+  ; clicked, and deleting the library asks once more.
+  Function un.sanctumConfirmPage
+    ${if} ${isUpdated}
+      Abort
+    ${endIf}
+    !insertmacro MUI_HEADER_TEXT "Ready to uninstall Sanctum" "Nothing has been removed yet."
+    nsDialogs::Create 1018
+    Pop $0
+    ${if} $0 == error
+      Abort
+    ${endIf}
+    ${NSD_CreateLabel} 0 0 100% 10u "Sanctum will be removed from:"
+    Pop $0
+    ${NSD_CreateLabel} 8u 12u 100% 10u "$INSTDIR"
+    Pop $0
+    ${if} $sanctumDeleteLibrary == "1"
+      ${NSD_CreateLabel} 0 32u 100% 30u "Your Sanctum library will be deleted too: songs, playlists, themes, photos, videos, slides, Bibles, names and settings. This cannot be undone."
+      Pop $0
+      CreateFont $1 "$(^Font)" "$(^FontSize)" "700"
+      SendMessage $0 ${WM_SETFONT} $1 1
+    ${else}
+      ${NSD_CreateLabel} 0 32u 100% 30u "Your Sanctum library is kept on this computer, so it is all still there if you install Sanctum again."
+      Pop $0
+    ${endIf}
+    ${NSD_CreateLabel} 0 70u 100% 20u "Click Uninstall to start. Click Back to change your answer, or Cancel to keep Sanctum."
+    Pop $0
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:&Uninstall"
+    nsDialogs::Show
+  FunctionEnd
+
+  Function un.sanctumConfirmLeave
+    ${if} $sanctumDeleteLibrary == "1"
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Delete your Sanctum library for good?$\r$\n$\r$\nYour songs, playlists, themes, photos, videos, slides, Bibles, names and settings will be deleted from this computer. This cannot be undone." IDYES +2
+      Abort
+    ${endIf}
+  FunctionEnd
+
+  UninstPage custom un.sanctumConfirmPage un.sanctumConfirmLeave
 !macroend
 
 !macro customUnInstall

@@ -233,6 +233,12 @@ drop policy if exists "team deletes, or you while it waits" on public.hub_items;
 create policy "team deletes, or you while it waits" on public.hub_items for delete to authenticated
   using (public.hub_is_team() or (user_id = auth.uid() and status = 'new'));
 
+-- what signed-in people may touch at all (the rules above narrow it), whether or not the project grants new tables
+-- to the API by itself
+grant select, insert, delete on public.hub_items to authenticated;
+grant select on public.hub_settings to authenticated;
+grant select, insert, delete on public.hub_team to authenticated;
+grant select, delete on public.hub_people to authenticated;
 -- only these columns change after sending (marking done)
 revoke update on public.hub_items from anon, authenticated;
 grant update (status, done_at, done_by) on public.hub_items to authenticated;

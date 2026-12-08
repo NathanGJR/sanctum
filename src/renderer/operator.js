@@ -2209,19 +2209,60 @@ function updateStreamPv() {
   streamPv.update({ state: lastState, settings: S.settings, strap: streamCfg().strapOn !== 'projector' ? S.strap : null });
 }
 const STREAM_WHAT = { lower: 'lower third', side: 'side by side', pip: 'corner', full: 'full screen', off: 'nothing' };
+// How each kind of thing shows on the stream, changed right from the Stream row (the same as Settings → Live stream)
+const STREAM_TEXT = [['lower', 'Lower third'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
+const STREAM_PICS = [['pip', 'Corner'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
+const STREAM_KINDS = [['scripture', 'Scripture', STREAM_TEXT], ['lyrics', 'Lyrics', STREAM_TEXT], ['media', 'Photos & videos', STREAM_PICS], ['slides', 'Slides', STREAM_PICS]];
+const STREAM_SAY = Object.fromEntries([...STREAM_TEXT, ...STREAM_PICS].map(([v, l]) => [v, l.toLowerCase()]));
 function renderStreamRow() {
   const on = !!S.settings.stream?.enabled;
   $('#streamRow').classList.toggle('hidden', !on);
+  $('#streamLayoutRow').classList.toggle('hidden', !on);
   $$('#streamMode button').forEach((b) => b.classList.toggle('active', b.dataset.m === S.streamMode));
-  if (lastState) {
-    const what = STREAM_WHAT[StreamView.decide(lastState, { ...StreamView.DEFAULTS, ...S.settings.stream })];
-    $('#streamWhat').textContent = what;
-    $('#streamWhat').title = 'The stream is showing: ' + what;
-  }
+  const b = $('#streamWhat');
+  const what = lastState ? STREAM_WHAT[StreamView.decide(lastState, { ...StreamView.DEFAULTS, ...S.settings.stream })] : '';
+  const kind = lastState?.content ? STREAM_KINDS.find((k) => k[0] === StreamLayout.kindOf(lastState.content)) : null;
+  const label = !what ? 'Choose' : what === 'nothing' ? 'Nothing on the stream' : what[0].toUpperCase() + what.slice(1);
+  b.innerHTML = `<span>${esc(label)}${kind && what && what !== 'nothing' ? `<em> for ${esc(kind[1].toLowerCase())}</em>` : ''}</span>${icon('chevron')}`;
+  b.title = (what ? 'The stream is showing: ' + what + '. ' : '') + 'Click to change how scripture, lyrics, photos and slides show on the stream';
 }
+function openStreamLayoutPop(anchor) {
+  const el = document.createElement('div');
+  el.className = 'popover stream-pop';
+  const draw = () => {
+    const cfg = streamCfg();
+    const now = lastState?.content ? StreamLayout.kindOf(lastState.content) : null;
+    const cur = (k) => (k === 'scripture' || k === 'lyrics' ? (cfg[k] === 'pip' ? 'lower' : cfg[k]) : cfg[k] === 'lower' ? 'pip' : cfg[k]);
+    el.innerHTML = `<div class="pop-head"><div><div class="pop-title">How the stream shows things</div><div class="pop-sub">Changes reach the stream straight away</div></div><button class="mini" id="slMore">${icon('sliders')}More settings</button></div>
+      ${S.streamMode !== 'auto' ? `<div class="sl-note">The stream is on <b>${S.streamMode === 'full' ? 'Full' : 'Hide'}</b> for now, so these apply when it goes back to Auto. <button class="link" id="slAuto">Back to Auto</button></div>` : ''}
+      ${STREAM_KINDS.map(
+        ([k, label, opts]) =>
+          `<div class="sl-row${k === now ? ' now' : ''}" data-row="${k}"><span class="k">${esc(label)}${k === now ? '<span class="tag">On now</span>' : ''}</span><div class="seg small" data-k="${k}">${opts.map(([v, l]) => `<button data-v="${v}"${cur(k) === v ? ' class="active"' : ''}>${l}</button>`).join('')}</div></div>`
+      ).join('')}
+      <div class="sl-row side"><span class="k">Side by side</span><div class="seg small" data-k="side">${[['left', 'Words on the left'], ['right', 'Words on the right']].map(([v, l]) => `<button data-v="${v}"${cfg.side === v ? ' class="active"' : ''}>${l}</button>`).join('')}</div></div>`;
+    $$('.seg[data-k] button', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const k = b.parentElement.dataset.k;
+          setSetting({ stream: { ...streamCfg(), [k]: b.dataset.v } });
+          const kind = STREAM_KINDS.find((x) => x[0] === k);
+          toast(kind ? `${kind[1]} on the stream: ${STREAM_SAY[b.dataset.v]}` : `Side by side: words on the ${b.dataset.v}`);
+          draw();
+          renderStreamRow();
+        })
+    );
+    $('#slMore', el).onclick = () => (closePop(), openSettings('stream'));
+    if ($('#slAuto', el)) $('#slAuto', el).onclick = () => (setStreamMode('auto'), draw());
+  };
+  draw();
+  el.style.width = '500px';
+  openPop(el, { rect: anchor.getBoundingClientRect() });
+}
+$('#streamWhat').onclick = (e) => openStreamLayoutPop(e.currentTarget);
 function setStreamMode(m) {
   S.streamMode = m;
   pushLive();
+  renderStreamRow();
   toast(m === 'auto' ? 'Stream: automatic' : m === 'full' ? 'Stream: full screen' : 'Stream: hidden');
 }
 $$('#streamMode button').forEach((b) => (b.onclick = () => setStreamMode(b.dataset.m)));
@@ -3786,7 +3827,7 @@ function paneData(p) {
 // Windows has a real uninstaller, which asks about the library itself. A Mac has none, so Sanctum moves
 // itself (and the library, if asked) to the Trash. A copy that is not installed can't remove itself.
 const UNINSTALL_TEXT = {
-  uninstaller: 'Closes Sanctum and opens its uninstaller. The uninstaller asks whether to delete your library as well; it is kept unless you tick that box.',
+  uninstaller: 'Closes Sanctum and opens its uninstaller. The uninstaller asks whether to delete your library as well (it is kept unless you tick that box), and removes nothing until you click Uninstall.',
   trash: 'Closes Sanctum and moves it to the Trash. Your library stays unless you choose to delete it too, so it is all still there if you install Sanctum again.',
   none: 'Only an installed copy of Sanctum can remove itself. This one is running straight from its code.',
 };

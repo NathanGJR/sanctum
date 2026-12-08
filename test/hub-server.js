@@ -12,7 +12,7 @@ const { PGlite } = require('@electric-sql/pglite');
 const SUPABASE_STUB = `
 create role anon nologin; create role authenticated nologin;
 grant usage on schema public to anon, authenticated;
-alter default privileges in schema public grant all on tables to anon, authenticated;
+-- (Supabase can also grant new tables to the API by itself; setup.sql grants what the hub needs, so it is left out here)
 alter default privileges in schema public grant all on functions to anon, authenticated;
 create schema auth;
 create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, is_anonymous boolean not null default false);
