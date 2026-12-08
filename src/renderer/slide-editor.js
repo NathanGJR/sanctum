@@ -193,7 +193,7 @@ function openSlideMaker(pres, start = 0) {
         <button class="mini" id="smDel" title="Delete (Delete)">${icon('trash')}</button>
         <span class="spacer"></span>
         <button class="mini" id="smUndo" title="Undo (${MODK}Z)">${icon('undo')}</button>
-        <button class="mini" id="smRedo" title="Redo">${icon('redo')}</button>
+        <button class="mini" id="smRedo" title="Redo (Ctrl+Y)">${icon('redo')}</button>
         <button class="btn" id="smPlay" title="Play this slide's animations">${icon('play')}Preview</button>
       </div>
       <div class="sm-canvas-wrap" id="smWrap"><div class="sm-canvas" id="smCanvas"><div class="sm-stage" id="smStage"></div><div class="sm-over" id="smOver"></div></div></div>

@@ -43,7 +43,7 @@ let onStatus = () => {};
 // Phone remote: its own connections, the console's summary (playlist, slides), and a PIN.
 const remotes = new Set();
 let remoteInfo = null;
-let remote = { pin: () => null, onCmd: () => {} };
+let remote = { pin: () => null, onCmd: () => {}, onAsk: async () => null };
 const fails = new Map(); // address → { n, until }: five wrong PINs lock that phone out for a minute
 
 function init({ root, status, remote: r }) {
@@ -152,6 +152,28 @@ function handleRemote(req, res, p, url) {
     req.on('close', () => {
       remotes.delete(res);
       notify();
+    });
+    return;
+  }
+  // A question from the phone (search, the Bible's books and verses, the library lists): the console answers.
+  if (p === '/remote/ask' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+      if (body.length > 4096) req.destroy();
+    });
+    req.on('end', async () => {
+      const bad = pinProblem(req, req.headers['x-pin']);
+      if (bad) return json(res, bad[0], { error: bad[1] });
+      let msg;
+      try {
+        msg = JSON.parse(body || '{}');
+      } catch {
+        return json(res, 400, { error: 'bad request' });
+      }
+      const answer = await remote.onAsk(msg);
+      if (answer == null) return json(res, 503, { error: 'Sanctum is busy. Try again.' });
+      json(res, 200, answer);
     });
     return;
   }

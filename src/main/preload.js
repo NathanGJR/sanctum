@@ -10,6 +10,7 @@ const on = (ch) => (cb) => {
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
   lib: { get: invoke('lib:get'), save: invoke('lib:save') },
+  lyrics: { search: invoke('lyrics:search') },
   settings: { get: invoke('settings:get'), save: invoke('settings:save') },
   live: { set: invoke('live:set'), onUpdate: on('live:update') },
   video: {
@@ -45,7 +46,21 @@ contextBridge.exposeInMainWorld('api', {
   uninstall: { info: invoke('app:uninstallInfo'), run: invoke('app:uninstall') },
   updates: { get: invoke('update:get'), check: invoke('update:check'), download: invoke('update:download'), install: invoke('update:install'), page: invoke('update:page'), onState: on('update:state') },
   stream: { status: invoke('stream:status'), onStatus: on('stream:status'), testVmix: invoke('vmix:test'), onVmix: on('vmix:status'), strap: invoke('strap:set') },
-  remote: { state: (info) => ipcRenderer.send('remote:state', info), onCmd: on('remote:cmd'), newPin: invoke('remote:newPin'), qr: invoke('remote:qr') },
+  remote: {
+    state: (info) => ipcRenderer.send('remote:state', info),
+    onCmd: on('remote:cmd'),
+    // cb(msg) answers a phone's question; whatever it returns (or resolves to) goes back to the phone
+    onAsk: (cb) =>
+      ipcRenderer.on('remote:ask', async (_e, { id, msg }) => {
+        let value = null;
+        try {
+          value = await cb(msg);
+        } catch {}
+        ipcRenderer.send('remote:answer', id, value);
+      }),
+    newPin: invoke('remote:newPin'),
+    qr: invoke('remote:qr'),
+  },
   voice: { status: invoke('voice:status'), download: invoke('voice:download'), askMic: invoke('voice:askMic'), onProgress: on('voice:progress') },
   revealData: invoke('data:reveal'),
   onCommand: on('cmd'),

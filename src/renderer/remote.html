@@ -21,7 +21,6 @@
 
   /* sign in */
   #pinScreen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
-  .logo { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(140deg, #f8d593, #df9f45); color: #3b2508; font: 800 28px/1 'Montserrat', sans-serif; box-shadow: 0 6px 30px rgba(242,193,107,.35); }
   #pinScreen h1 { margin: 0; font-size: 22px; }
   #pinScreen p { margin: 0; color: var(--text-2); text-align: center; max-width: 300px; }
   .dots { display: flex; gap: 14px; margin: 6px 0; }
@@ -38,7 +37,6 @@
   /* the remote */
   #app { display: flex; flex-direction: column; height: 100%; padding: max(10px, env(safe-area-inset-top)) 12px 0; gap: 10px; }
   header { display: flex; align-items: center; gap: 10px; flex: none; }
-  header .logo { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; box-shadow: none; }
   header .t { flex: 1; min-width: 0; }
   header .t b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header .t span { display: block; font-size: 12px; color: var(--text-3); }
@@ -86,6 +84,36 @@
   .row .go { flex: none; padding: 6px 12px; border-radius: 8px; background: #262c38; font-size: 13px; font-weight: 700; color: var(--text-2); }
   .row.on .go { background: var(--gold); color: #2a1b05; }
   .empty { padding: 26px 10px; text-align: center; color: var(--text-3); }
+  /* Open: the preacher finds a song, a verse or slides and shows it */
+  .open-top { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 2px 0 8px; display: flex; flex-direction: column; gap: 8px; }
+  .search-wrap { position: relative; }
+  .search-wrap svg.i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-3); pointer-events: none; }
+  #q { width: 100%; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #0b0d10; color: var(--text); font: inherit; font-size: 16px; padding: 0 12px 0 38px; outline: none; -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none; }
+  #q:focus { border-color: var(--blue); }
+  #q::placeholder { color: var(--text-3); }
+  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; padding: 7px 13px; border-radius: 18px; background: #1b1f27; border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--text-2); transition: background .15s, color .15s; }
+  .chips button.active { background: #2b3342; border-color: #44506a; color: var(--text); }
+  .sec { margin: 12px 2px 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+  .grid button { height: 46px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 15px; font-weight: 600; transition: transform .1s, background .15s; }
+  .grid button:active { transform: scale(.95); background: #1f242d; }
+  .grid.books { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  .grid.books button { text-align: left; padding: 0 11px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb { display: flex; align-items: center; gap: 6px; margin: 2px 0 10px; min-width: 0; }
+  .crumb button { flex: none; padding: 7px 11px; border-radius: 9px; background: #1b1f27; border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--text-2); }
+  .crumb b { margin-left: 4px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .m span.full { display: block; -webkit-line-clamp: unset; color: var(--text-2); font-size: 14.5px; line-height: 1.45; }
+  .row .kind { flex: none; font-size: 10.5px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
+  .row .add { flex: none; width: 40px; height: 36px; border-radius: 9px; background: #262c38; display: grid; place-items: center; color: var(--text-2); }
+  .row .add:active { background: #34405a; }
+  .row .add svg.i { width: 18px; height: 18px; }
+  .chap-nav { display: flex; gap: 8px; margin-top: 4px; }
+  .chap-nav button { flex: 1; height: 46px; border-radius: 11px; background: #1b1f27; border: 1px solid var(--line); font-weight: 600; color: var(--text-2); }
+  .open-hint { margin: 2px 2px 10px; font-size: 13px; color: var(--text-3); }
+  /* on a phone, the Open tab gets the room: the picture steps aside, Back and Next stay */
+  @media (max-width: 699px) { body.opening .screen, body.opening .next { display: none; } }
   #toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; padding: 10px 16px; border-radius: 22px; background: rgba(40,45,54,.96); border: 1px solid #4a5260; font-size: 14px; transition: opacity .2s, transform .3s var(--ease); pointer-events: none; z-index: 20; max-width: 90vw; text-align: center; }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   @media (min-width: 700px) {
@@ -99,7 +127,6 @@
 </head>
 <body>
 <div id="pinScreen" class="hidden">
-  <div class="logo">S</div>
   <h1>Sanctum remote</h1>
   <p>Type the PIN shown on the Sanctum computer under <b>Settings → Phone remote</b>.</p>
   <div class="dots" id="dots"><span></span><span></span><span></span><span></span></div>
@@ -108,7 +135,7 @@
 </div>
 
 <div id="app" class="hidden">
-  <header><div class="logo">S</div><div class="t"><b id="svcName">Sanctum</b><span id="conn" class="conn">Connecting…</span></div></header>
+  <header><div class="t"><b id="svcName">Sanctum</b><span id="conn" class="conn">Connecting…</span></div></header>
   <div class="screen" id="screen"><div id="stage"></div><div class="badge" id="badge">NOTHING ON SCREEN</div></div>
   <div class="now"><b id="nowTitle">—</b><span class="pos" id="nowPos"></span></div>
   <div class="next" id="next"></div>
@@ -121,8 +148,15 @@
     <button id="bHide"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>Hide words</button>
     <button id="bWall"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Logo</button>
   </div>
-  <div class="tabs" id="tabs"><button data-t="slides" class="active">Slides</button><button data-t="playlist">Playlist</button><button data-t="names" id="tabNames">Names</button></div>
+  <div class="tabs" id="tabs"><button data-t="slides" class="active">Slides</button><button data-t="open">Open</button><button data-t="playlist">Playlist</button><button data-t="names" id="tabNames">Names</button></div>
   <div class="list" id="list"></div>
+  <div class="list hidden" id="openPane">
+    <div class="open-top">
+      <div class="search-wrap"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Song, lyrics, verse (rom 8 28), slides…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>
+      <div class="chips" id="chips"><button data-w="bible" class="active">Bible</button><button data-w="songs">Songs</button><button data-w="pres">Slides</button><button data-w="media">Photos &amp; videos</button></div>
+    </div>
+    <div id="openList"></div>
+  </div>
 </div>
 <div id="toast"></div>
 
@@ -218,7 +252,7 @@
     if (Math.abs(dx) > 40) send({ cmd: dx < 0 ? 'next' : 'prev' });
   });
   document.addEventListener('keydown', (e) => {
-    if ($('#app').classList.contains('hidden')) return;
+    if ($('#app').classList.contains('hidden') || e.target.tagName === 'INPUT') return;
     if (['ArrowRight', 'PageDown', ' '].includes(e.key)) e.preventDefault(), send({ cmd: 'next' });
     if (['ArrowLeft', 'PageUp'].includes(e.key)) e.preventDefault(), send({ cmd: 'prev' });
     if (e.key === '.' || e.key === 'b') send({ cmd: 'black' });
@@ -229,6 +263,7 @@
     tab = b.dataset.t;
     [...$('#tabs').children].forEach((x) => x.classList.toggle('active', x === b));
     drawList(true);
+    if (tab === 'open') openShow();
   };
   $('#list').onclick = (e) => {
     const r = e.target.closest('[data-go]');
@@ -287,6 +322,10 @@
     if (!info) return;
     if (tab === 'names' && !(info.people || []).length) tab = 'slides';
     [...$('#tabs').children].forEach((x) => x.classList.toggle('active', x.dataset.t === tab));
+    $('#openPane').classList.toggle('hidden', tab !== 'open');
+    document.body.classList.toggle('opening', tab === 'open');
+    $('#list').classList.toggle('hidden', tab === 'open');
+    if (tab === 'open') return; // the Open tab draws itself (openShow), so typing is never interrupted
     let html = '';
     const L = info.live;
     if (tab === 'slides') {
@@ -298,7 +337,7 @@
         ? info.items.map((it) => `<button class="row${it.i === info.liveItem ? ' live' : ''}" data-go="item:${it.i}"><span class="n">${it.i + 1}</span><span class="m"><b>${esc(it.title)}</b><span>${esc(it.sub)}</span></span></button>`).join('')
         : '<div class="empty">The playlist is empty.</div>';
     } else {
-      html = (info.people || []).map((p) => `<button class="row${p.id === info.strap ? ' on' : ''}" data-go="name:${esc(p.id)}"><span class="m"><b>${esc(p.name)}</b><span>${esc(p.role)}</span></span><span class="go">${p.id === info.strap ? 'Hide' : 'Show on stream'}</span></button>`).join('');
+      html = (info.people || []).map((p) => `<button class="row${p.id === info.strap ? ' on' : ''}" data-go="name:${esc(p.id)}"><span class="m"><b>${esc(p.name)}</b><span>${esc(p.role)}</span></span><span class="go">${p.id === info.strap ? 'Hide' : 'Show'}</span></button>`).join('');
     }
     if (html === lastList && !force) return;
     lastList = html;
@@ -307,6 +346,100 @@
     const cur = list.querySelector('.row.live');
     if (cur) cur.scrollIntoView({ block: 'nearest', behavior: force ? 'auto' : 'smooth' });
   }
+  // ---------------------------------------------------------------- Open: songs, verses, slides, photos
+  // Tap a row to show it now; + adds it to the playlist instead. The Bible goes book → chapter → verse.
+  const OPEN = { what: 'bible', book: null, chapter: null, books: null, sid: 0, seq: 0 };
+  const PLUS = '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+  async function ask(msg) {
+    try {
+      const res = await fetch('/remote/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: JSON.stringify(msg) });
+      if (res.status === 401 || res.status === 403) return showPin((await res.json().catch(() => ({}))).error), null;
+      if (!res.ok) return toast((await res.json().catch(() => ({}))).error || 'Sanctum did not answer'), null;
+      return await res.json();
+    } catch {
+      toast('Cannot reach Sanctum');
+      return null;
+    }
+  }
+  const openRow = (go, { label = '', sub = '', n = null, kind = '', full = false } = {}) =>
+    `<div class="row" role="button" data-open="${esc(go)}">${n != null ? `<span class="n">${esc(n)}</span>` : ''}<span class="m">${label ? `<b>${esc(label)}</b>` : ''}${sub ? `<span${full ? ' class="full"' : ''}>${esc(sub)}</span>` : ''}</span>${kind ? `<span class="kind">${esc(kind)}</span>` : ''}<button class="add" data-add="${esc(go)}" aria-label="Add to the playlist">${PLUS}</button></div>`;
+  const setOpen = (html) => ($('#openList').innerHTML = html);
+  const bookOf = (nr) => OPEN.books?.books.find((b) => b.nr === nr);
+  async function openShow() {
+    const seq = ++OPEN.seq;
+    const text = $('#q').value.trim();
+    [...$('#chips').children].forEach((b) => b.classList.toggle('active', b.dataset.w === OPEN.what));
+    $('#chips').classList.toggle('hidden', !!text);
+    if (text) {
+      const r = await ask({ q: 'search', text });
+      if (!r || seq !== OPEN.seq) return;
+      OPEN.sid = r.sid;
+      return setOpen(r.results.length ? r.results.map((x) => openRow('r:' + x.i, { label: x.label, sub: x.sub, kind: x.kind })).join('') : '<div class="empty">Nothing found.</div>');
+    }
+    if (OPEN.what === 'bible') {
+      if (!OPEN.books || !OPEN.books.books.length) {
+        const r = await ask({ q: 'books' });
+        if (!r || seq !== OPEN.seq) return;
+        if (!r.books.length) return setOpen(`<div class="empty">${esc(r.error || 'No Bible is installed in Sanctum yet.')}</div>`);
+        OPEN.books = r;
+      }
+      const B = OPEN.books;
+      const book = bookOf(OPEN.book);
+      if (!book) {
+        const sec = (t, list) => (list.length ? `<div class="sec">${t}</div><div class="grid books">${list.map((b) => `<button data-open="b:${b.nr}">${esc(b.name)}</button>`).join('')}</div>` : '');
+        return setOpen(`<div class="open-hint">Pick a book, a chapter, then tap a verse to show it (${esc(B.trans)}). Or type a reference like <b>rom 8 28</b> above.</div>` + sec('Old Testament', B.books.filter((b) => b.nr <= 39)) + sec('New Testament', B.books.filter((b) => b.nr > 39 && b.nr <= 66)) + sec('Other books', B.books.filter((b) => b.nr > 66)));
+      }
+      if (!OPEN.chapter) return setOpen(`<div class="crumb"><button data-open="home">‹ Books</button><b>${esc(book.name)}</b></div><div class="grid">${Array.from({ length: book.chapters }, (_, i) => `<button data-open="c:${i + 1}">${i + 1}</button>`).join('')}</div>`);
+      const r = await ask({ q: 'chapter', book: OPEN.book, chapter: OPEN.chapter });
+      if (!r || seq !== OPEN.seq) return;
+      const c = OPEN.chapter;
+      return setOpen(
+        `<div class="crumb"><button data-open="home">‹ Books</button><button data-open="book">‹ ${esc(book.name)}</button><b>${esc(r.title || '')}</b></div>` +
+          r.verses.map((x) => openRow(`v:${OPEN.book}:${c}:${x.v}`, { sub: x.text, n: x.v, full: true })).join('') +
+          `<div class="chap-nav">${c > 1 ? `<button data-open="c:${c - 1}">‹ Chapter ${c - 1}</button>` : ''}${c < book.chapters ? `<button data-open="c:${c + 1}">Chapter ${c + 1} ›</button>` : ''}</div>`
+      );
+    }
+    const r = await ask({ q: 'list', what: OPEN.what });
+    if (!r || seq !== OPEN.seq) return;
+    const none = { songs: 'No songs yet.', pres: 'No slides yet.', media: 'No photos or videos yet.' }[OPEN.what];
+    setOpen(r.items.length ? r.items.map((x) => openRow(`i:${x.type}:${x.refId}`, { label: x.label, sub: x.sub })).join('') : `<div class="empty">${none}</div>`);
+  }
+  let qTimer = null;
+  $('#q').addEventListener('input', () => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(openShow, 220);
+  });
+  $('#q').addEventListener('keydown', (e) => e.key === 'Enter' && e.target.blur());
+  $('#chips').onclick = (e) => {
+    const b = e.target.closest('[data-w]');
+    if (!b) return;
+    OPEN.what = b.dataset.w;
+    $('#openPane').scrollTop = 0;
+    openShow();
+  };
+  $('#openPane').addEventListener('click', (e) => {
+    const add = e.target.closest('[data-add]');
+    const el = add || e.target.closest('[data-open]');
+    if (!el) return;
+    const [k, ...rest] = (add ? add.dataset.add : el.dataset.open).split(':');
+    const go = (fn) => (fn(), ($('#openPane').scrollTop = 0), openShow());
+    if (k === 'home') return go(() => (OPEN.book = OPEN.chapter = null));
+    if (k === 'book') return go(() => (OPEN.chapter = null));
+    if (k === 'b') return go(() => ((OPEN.book = +rest[0]), (OPEN.chapter = null)));
+    if (k === 'c') return go(() => (OPEN.chapter = +rest[0]));
+    let label = el.closest('.row')?.querySelector('b')?.textContent || '';
+    if (k === 'r') send({ cmd: 'open', sid: OPEN.sid, i: +rest[0], add: !!add });
+    else if (k === 'i') send({ cmd: 'openItem', type: rest[0], refId: rest.slice(1).join(':'), add: !!add });
+    else if (k === 'v') {
+      label = `${bookOf(+rest[0])?.name || ''} ${rest[1]}:${rest[2]}`;
+      send({ cmd: 'verse', book: +rest[0], chapter: +rest[1], verse: +rest[2], add: !!add });
+    } else return;
+    if (add) return toast('Added to the playlist: ' + label);
+    toast('Showing ' + label);
+    tab = 'slides'; // follow it: the slides, with Back and Next
+    drawList(true);
+  });
+
   window.addEventListener('resize', () => Render.rescaleAll());
 
   (async () => {

@@ -21,6 +21,7 @@
     barOpacity: 72,
     lyricLines: 2, // lyrics in a lower third: 2 = squeeze each slide into two lines; 0 = as on the projector
     strapSecs: 8, // how long a name caption stays up (0 = until hidden)
+    strapOn: 'both', // where name captions show: both | projector | stream
     // Name caption design (Settings → Names on the stream)
     strapLook: 'edge', // edge | round | line | duo | clean
     strapPlace: 'bl', // bl | bc | br | tl | tr

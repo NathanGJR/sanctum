@@ -34,19 +34,33 @@ function createOperator() {
   operatorWin = new BrowserWindow({
     width: 1500,
     height: 920,
-    minWidth: 1180,
-    minHeight: 720,
+    minWidth: 760,
+    minHeight: 480,
     title: 'Sanctum',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1015' : '#eceef2',
     show: !process.env.SANCTUM_SMOKE,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   operatorWin.loadFile(path.join(RENDERER, 'operator.html'));
+  operatorWin.on('resize', fitOperator);
+  operatorWin.webContents.on('did-finish-load', fitOperator);
   operatorWin.on('closed', () => {
     operatorWin = null;
     if (outputWin) outputWin.close();
     app.quit();
   });
+}
+
+// The console is laid out for its first window size, about 1480 x 880. It scales with the window (Settings > General >
+// Size): a smaller window shows all of it, smaller, and a bigger one shows it bigger. Page zoom
+// keeps clicks, drags and menus exactly where they look.
+const UI_BASE = { w: 1480, h: 880 };
+function fitOperator() {
+  if (!operatorWin || operatorWin.isDestroyed()) return;
+  const [w, h] = operatorWin.getContentSize();
+  const z = store.getSettings().uiScale === 'fixed' ? 1 : Math.max(0.5, Math.min(1.35, w / UI_BASE.w, h / UI_BASE.h));
+  const r = Math.round(z * 100) / 100;
+  if (Math.abs(operatorWin.webContents.getZoomFactor() - r) > 0.004) operatorWin.webContents.setZoomFactor(r);
 }
 
 function pickDisplay(displayId) {
@@ -64,7 +78,8 @@ function openOutput(displayId) {
   const isSeparate = display.id !== screen.getPrimaryDisplay().id;
   if (outputWin) {
     outputWin.setFullScreen(false);
-    outputWin.setBounds(display.bounds);
+    outputWin.setAspectRatio(isSeparate ? 0 : 16 / 9);
+    outputWin.setBounds(isSeparate ? display.bounds : { x: display.bounds.x + 40, y: display.bounds.y + 40, width: 960, height: 540 });
     if (isSeparate) outputWin.setFullScreen(true);
     outputWin.show();
     return;
@@ -83,6 +98,8 @@ function openOutput(displayId) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   outputWin.loadFile(path.join(RENDERER, 'output.html'));
+  // In a window (one screen only), the projector picture keeps its 16:9 shape however the window is sized.
+  if (!isSeparate) outputWin.setAspectRatio(16 / 9);
   outputWin.once('ready-to-show', () => {
     if (process.env.SANCTUM_SMOKE) {
       outputWin.setFocusable(false);
@@ -99,11 +116,12 @@ function openOutput(displayId) {
 
 function sendOutput() {
   const settings = store.getSettings();
-  if (outputWin) outputWin.webContents.send('live:update', { state: liveState, settings });
-  // The stream overlay gets the same picture at the same moment.
-  stream.broadcast({ state: liveState, strap, settings: { bgColor: settings.bgColor, transitionMs: settings.transitionMs, transition: settings.transition, stream: settings.stream } });
-  // Side by side: vMix moves the camera into the free half (optional).
   const cfg = { ...StreamLayout.DEFAULTS, ...(settings.stream || {}) };
+  // A name caption goes to the projector, the stream, or both (Settings > Names).
+  if (outputWin) outputWin.webContents.send('live:update', { state: liveState, settings, strap: cfg.strapOn !== 'stream' ? strap : null });
+  // The stream overlay gets the same picture at the same moment.
+  stream.broadcast({ state: liveState, strap: cfg.strapOn !== 'projector' ? strap : null, settings: { bgColor: settings.bgColor, transitionMs: settings.transitionMs, transition: settings.transition, stream: settings.stream } });
+  // Side by side: vMix moves the camera into the free half (optional).
   const side = cfg.enabled && cfg.vmixMove && StreamLayout.decide(liveState, cfg) === 'side';
   if (side || vmix.isMoved()) vmix.move(cfg, side, cfg.side === 'left' ? 'left' : 'right', StreamLayout.sideFraction(cfg));
 }
@@ -159,6 +177,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         item('New Song', 'newSong', 'CmdOrCtrl+N'),
+        item('Find a Song Online…', 'findSongOnline', 'CmdOrCtrl+Shift+S'),
         item('Quick Slide…', 'newText', 'CmdOrCtrl+Shift+N'),
         item('New Slides…', 'newSlides', 'CmdOrCtrl+Alt+N'),
         { type: 'separator' },
@@ -280,6 +299,7 @@ app.whenReady().then(() => {
         return r.enabled && r.pin ? String(r.pin) : null;
       },
       onCmd: (msg) => operatorWin?.webContents.send('remote:cmd', msg),
+      onAsk: (msg) => askConsole(msg),
     },
   });
   if (!store.getSettings().remote?.pin) store.saveSettings({ ...store.getSettings(), remote: { enabled: false, ...(store.getSettings().remote || {}), pin: newPin() } });
@@ -302,6 +322,29 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit());
 
 // ---------- IPC ----------
+// Song words from LRCLIB (lrclib.net), a free lyrics library that needs no account or key. Only what was typed
+// in the search box is sent. SANCTUM_LYRICS_URL points the smoke test at a stand-in.
+ipcMain.handle('lyrics:search', async (_e, q) => {
+  const base = process.env.SANCTUM_LYRICS_URL || 'https://lrclib.net';
+  let res;
+  try {
+    res = await net.fetch(`${base}/api/search?q=${encodeURIComponent(String(q || '').slice(0, 120))}`, { headers: { 'User-Agent': `Sanctum/${app.getVersion()} (church presentation app)` } });
+  } catch {
+    throw new Error('Could not reach the lyrics library. Is this computer online?');
+  }
+  if (!res.ok) throw new Error(`The lyrics library did not answer (${res.status}). Try again in a moment.`);
+  const list = await res.json();
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .filter((x) => !x.instrumental && typeof x.plainLyrics === 'string' && x.plainLyrics.trim())
+    .filter((x) => {
+      // the same recording is often listed more than once
+      const k = [x.trackName, x.artistName, x.plainLyrics.length].join('|').toLowerCase();
+      return !seen.has(k) && seen.add(k);
+    })
+    .slice(0, 40)
+    .map((x) => ({ id: x.id, title: String(x.trackName || ''), artist: String(x.artistName || ''), album: String(x.albumName || ''), duration: +x.duration || 0, lyrics: x.plainLyrics }));
+});
 ipcMain.handle('lib:get', () => store.getLibrary());
 ipcMain.handle('lib:save', (_e, lib) => store.saveLibrary(lib));
 ipcMain.handle('settings:get', () => store.getSettings());
@@ -313,9 +356,23 @@ ipcMain.handle('settings:save', async (_e, s) => {
   // A new PIN, or the remote switched off: phones that were signed in must sign in again.
   if (before.remote?.pin !== after.remote?.pin || (before.remote?.enabled && !after.remote?.enabled)) stream.dropRemotes();
   sendOutput();
+  if (before.uiScale !== after.uiScale) fitOperator();
   return true;
 });
 ipcMain.on('remote:state', (_e, info) => stream.remoteState(info));
+// The phone asks (a search, a chapter of the Bible, the song list) and the console answers within 5 seconds.
+const asks = new Map();
+let askSeq = 0;
+function askConsole(msg) {
+  return new Promise((resolve) => {
+    if (!operatorWin) return resolve(null);
+    const id = ++askSeq;
+    const timer = setTimeout(() => (asks.delete(id), resolve(null)), 5000);
+    asks.set(id, (v) => (clearTimeout(timer), asks.delete(id), resolve(v)));
+    operatorWin.webContents.send('remote:ask', { id, msg });
+  });
+}
+ipcMain.on('remote:answer', (_e, id, value) => asks.get(id)?.(value ?? null));
 ipcMain.handle('remote:newPin', () => newPin());
 // Removing Sanctum from this computer. Windows has a real uninstaller (build/installer.nsh), which asks about
 // the library itself. A Mac has none, so the app, and the library if asked, go to the Trash, where they can be

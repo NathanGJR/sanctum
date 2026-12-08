@@ -9,7 +9,7 @@
 </head>
 <body>
 <header id="toolbar">
-  <div class="brand" title="Sanctum"><span class="mark">S</span><span class="nm">Sanctum</span></div>
+  <div class="brand" title="Sanctum"><span class="nm">Sanctum</span></div>
   <button id="btnUpdate" class="tb-btn update-pill hidden" title="A new version of Sanctum"><i data-icon="download"></i><span class="lbl">Update</span></button>
   <nav id="modeTabs">
     <button data-mode="songs" class="active" title="Songs (Ctrl+1)"><i data-icon="music"></i>Songs</button>
@@ -47,7 +47,8 @@
         <div class="pane lib-pane" id="songLib">
           <div class="pane-head"><span class="ttl">Songs</span><span class="count" id="songCount"></span><span class="spacer"></span>
             <button class="mini" id="btnNewSong" title="New song (Ctrl+N)"><i data-icon="plus"></i>New</button>
-            <button class="mini" id="btnImportSongs" title="Import songs — from Holyrics, text files or OpenLyrics"><i data-icon="upload"></i>Import</button>
+            <button class="mini" id="btnFindSong" title="Find a song’s words online by its name or the artist (Ctrl+Shift+S)"><i data-icon="globe"></i>Online</button>
+            <button class="mini" id="btnImportSongs" title="Import songs — from Holyrics, text files or OpenLyrics"><i data-icon="upload"></i></button>
           </div>
           <ul class="list" id="songList"></ul>
           <div class="pane-foot searchbox"><i data-icon="search"></i><input id="songSearch" placeholder="Search title or lyrics" spellcheck="false"><kbd class="hint" id="kbdFind">Ctrl+F</kbd></div>
@@ -75,7 +76,7 @@
         <div class="pane" id="bBooksPane"><div class="pane-head"><span class="ttl">Books</span></div><div class="scroll" id="bBooks"></div></div>
         <div class="pane" id="bChapPane"><div class="pane-head"><span class="ttl" id="bChapTitle">Chapters</span></div><div class="scroll" id="bChapters"></div></div>
         <div class="pane grow" id="bVersePane">
-          <div class="pane-head"><span class="ttl" id="bVerseTitle">Verses</span><span class="spacer"></span><span class="muted small" id="bVerseHint">Click a verse to project it · Shift/Ctrl-click to select several</span></div>
+          <div class="pane-head"><span class="ttl" id="bVerseTitle">Verses</span><span class="spacer"></span><span class="muted small" id="bVerseHint">Click to preview · double-click or Enter shows it · Shift/Ctrl-click selects several</span></div>
           <div class="bsearch hidden" id="bSearch">
             <i data-icon="search"></i><input id="bSearchIn" placeholder="Words to find" spellcheck="false">
             <label class="chk"><input type="checkbox" id="bSearchAll">Whole Bible</label>
@@ -144,6 +145,12 @@
       </div>
     </div>
 
+    <div class="pane cue empty" id="cue" title="A click shows things here first. Double-click, Enter or Show puts them on the projector.">
+      <div class="cue-pv preview" id="cuePreview"></div>
+      <div class="cue-info"><span class="k">Preview</span><b id="cueLabel">Click a slide or verse</b><span class="hint">Double-click or Enter shows it</span></div>
+      <button class="btn primary" id="cueGo" disabled title="Show it on the projector (Enter)"><i data-icon="cast"></i>Show</button>
+    </div>
+
     <div class="pane" id="projPane">
       <div class="pane-head"><div class="pv-tabs"><button data-pv="proj" class="active" title="What the projector shows">Projector</button><button data-pv="stream" title="What people watching online see over the camera">Stream</button></div><span class="live-label" id="liveLabel">Nothing projected</span></div>
       <div class="pv-wrap">
@@ -185,5 +192,6 @@
 <script src="pptx-import.js"></script>
 <script src="slide-editor.js"></script>
 <script src="remote-link.js"></script>
+<script src="song-finder.js"></script>
 </body>
 </html>

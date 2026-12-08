@@ -1,4 +1,4 @@
-// Name captions on the stream (preacher, worship leader) and the phone remote.
+// Name captions (preacher, worship leader) on the projector and the stream, and the phone remote.
 // Uses the console's helpers (S, api, $, $$, modal, toast, runCommand, goLive…) from operator.js.
 
 // ---------------------------------------------------------------- name captions
@@ -16,7 +16,7 @@ function showStrap(p, { quiet = false } = {}) {
   const secs = +streamCfg().strapSecs;
   if (secs > 0) strapTimer = setTimeout(hideStrap, secs * 1000);
   strapChanged();
-  if (!quiet) toast(`On the stream: ${p.name}${secs > 0 ? ` (for ${secs} seconds)` : ''}`);
+  if (!quiet) toast(`${strapWhere()}: ${p.name}${secs > 0 ? ` (for ${secs} seconds)` : ''}`);
 }
 function hideStrap() {
   clearTimeout(strapTimer);
@@ -25,6 +25,9 @@ function hideStrap() {
   api.stream.strap(null);
   strapChanged();
 }
+const strapWhere = () => ({ projector: 'On the projector', stream: 'On the stream' })[streamCfg().strapOn] || 'On the projector and the stream';
+/** Names only have somewhere to go when the projector shows them, or the stream is on. */
+const namesWork = () => streamCfg().strapOn !== 'stream' || !!S.settings.stream?.enabled;
 function toggleStrap(id) {
   if (S.strap && S.strap.id === id) return hideStrap();
   showStrap(personById(id));
@@ -36,7 +39,7 @@ function strapChanged() {
 }
 /** “Show automatically”: the worship leader when the first song goes up, the preacher with the first scripture. */
 function autoStrap(item) {
-  if (!S.settings.stream?.enabled) return;
+  if (!namesWork()) return;
   const kind = item.type === 'song' ? 'songs' : item.type === 'bible' ? 'bible' : '';
   if (!kind) return;
   const p = people().find((x) => x.auto === kind && x.name && !S.strapShown.has(x.id));
@@ -51,7 +54,8 @@ function openNamesPop(anchor) {
   el.className = 'popover names-pop';
   const draw = () => {
     const list = people();
-    el.innerHTML = `<div class="pop-head"><div><div class="pop-title">Name on the stream</div><div class="pop-sub">Shows lower left over the camera for ${+streamCfg().strapSecs > 0 ? streamCfg().strapSecs + ' seconds' : 'as long as you like'}</div></div><button class="mini" id="npEdit">${icon('edit')}Edit names</button></div>
+    const where = { projector: 'the projector', stream: 'the stream' }[streamCfg().strapOn] || 'the projector and the stream';
+    el.innerHTML = `<div class="pop-head"><div><div class="pop-title">Name caption</div><div class="pop-sub">Shows on ${where} for ${+streamCfg().strapSecs > 0 ? streamCfg().strapSecs + ' seconds' : 'as long as you like'}</div></div><button class="mini" id="npEdit">${icon('edit')}Edit names</button></div>
       ${
         list.length
           ? `<div class="names-list">${list
@@ -96,7 +100,7 @@ function remoteState() {
     black: !!S.black,
     clear: !!S.clearText,
     wall: !!S.wall,
-    people: S.settings.stream?.enabled ? people().filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, role: p.role || '' })) : [],
+    people: namesWork() ? people().filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, role: p.role || '' })) : [],
     strap: S.strap?.id || null,
   };
 }
@@ -128,7 +132,65 @@ api.remote.onCmd(async (m) => {
     }
     case 'strap':
       return toggleStrap(String(m.id || ''));
+    // The phone opens things itself: a search result, a song, slides, a photo or video, or a verse.
+    case 'open': {
+      const r = remoteSearches.get(+m.sid)?.[+m.i];
+      if (!r) return;
+      fromPhone(r.label, m.add);
+      return openResult(r, !!m.add);
+    }
+    case 'openItem': {
+      const id = String(m.refId || '');
+      const found = m.type === 'song' ? songById(id) : m.type === 'presentation' ? presById(id) : m.type === 'media' ? S.lib.media.find((x) => x.id === id) : null;
+      if (!found) return;
+      const item = { type: m.type, refId: id };
+      fromPhone(itemTitle(item), m.add);
+      return openResult({ item }, !!m.add);
+    }
+    case 'verse': {
+      const [b, c, v] = [+m.book, +m.chapter, +m.verse];
+      const ch = bibleNow()?.books.find((x) => x.nr === b)?.chapters[c - 1];
+      if (!ch || !ch[v - 1]) return;
+      fromPhone(`${bookName(b)} ${c}:${v}`, m.add);
+      return openResult({ verse: { b, c, v } }, !!m.add);
+    }
   }
+});
+const fromPhone = (label, add) => toast(add ? `Added from the phone: ${label}` : `From the phone: ${label}`);
+
+// What the phone asks to fill its Open tab: a search, the library lists, the Bible's books and a chapter.
+const plainText = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+const remoteSearches = new Map(); // search number → its results, for the last few searches
+let remoteSeq = 0;
+const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
+api.remote.onAsk(async (m) => {
+  switch (m.q) {
+    case 'search': {
+      const results = searchAll(String(m.text || '').slice(0, 200), 40);
+      const sid = ++remoteSeq;
+      remoteSearches.set(sid, results);
+      if (remoteSearches.size > 20) remoteSearches.delete(remoteSearches.keys().next().value);
+      return { sid, results: results.map((r, i) => ({ i, kind: r.kind, label: r.label, sub: plainText(r.sub).slice(0, 160) })) };
+    }
+    case 'list': {
+      const pick = { songs: [S.lib.songs, 'song'], pres: [S.lib.presentations, 'presentation'], media: [S.lib.media, 'media'] }[m.what];
+      if (!pick) return { items: [] };
+      const [list, type] = pick;
+      return { items: list.map((x) => ({ type, refId: x.id, label: itemTitle({ type, refId: x.id }), sub: itemSub({ type, refId: x.id }) || '' })).sort(byLabel) };
+    }
+    case 'books': {
+      const b = bibleNow();
+      if (!b) return { books: [], error: 'No Bible version is installed in Sanctum yet.' };
+      return { trans: (S.trans || '').toUpperCase(), books: b.books.map((x) => ({ nr: x.nr, name: x.name, chapters: x.chapters.length })) };
+    }
+    case 'chapter': {
+      const book = bibleNow()?.books.find((x) => x.nr === +m.book);
+      const ch = book?.chapters[+m.chapter - 1];
+      if (!ch) return { verses: [] };
+      return { title: `${book.name} ${+m.chapter}`, trans: (S.trans || '').toUpperCase(), chapters: book.chapters.length, verses: ch.map((text, i) => ({ v: i + 1, text })).filter((x) => x.text) };
+    }
+  }
+  return {};
 });
 
 // ---------------------------------------------------------------- Settings → Names on the stream
@@ -137,7 +199,7 @@ function paneNames(p) {
   const draw = () => {
     const list = people();
     p.innerHTML = `
-      <p class="lead">A name caption — like <b>Pastor James Mensah · Preaching</b> — comes in over the camera on the live stream, then goes away by itself. Its look is yours to choose below.</p>
+      <p class="lead">A name caption — like <b>Pastor James Mensah · Preaching</b> — comes in on the projector and over the camera on the live stream, then goes away by itself. Its look is yours to choose below.</p>
       <fieldset><legend>People</legend>
         <div class="people">${
           list.length
@@ -159,6 +221,7 @@ function paneNames(p) {
       <fieldset><legend>Caption design</legend>
         <div class="strap-ed">
           <div class="strap-ctl">
+            <div class="ctl-row"><span>Show on</span><div>${segHtml('nOn', [['both', 'Projector and stream'], ['projector', 'Projector'], ['stream', 'Stream']])}</div></div>
             <div class="ctl-row"><span>Style</span><div>${segHtml('nLook', STRAP_LOOKS)}</div></div>
             <div class="ctl-row"><span>Where</span><div>${segHtml('nPlace', STRAP_PLACES)}</div></div>
             <div class="ctl-row"><span>Size</span><div>${segHtml('nSize', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div></div>
@@ -174,7 +237,7 @@ function paneNames(p) {
             <div class="preview stream-pv" id="pPv"></div>
             <div class="row-btns"><button class="btn" id="nReplay">${icon('play')}Play it again</button><button class="btn" id="nReset">${icon('undo')}Reset the design</button></div>
             <label class="check-row small"><input type="checkbox" id="nWithBar" ${withBar ? 'checked' : ''}>Preview with a verse in a lower third</label>
-            <p class="small muted" style="margin:6px 0 0">Show it from <b>Names</b> under the projection preview, or from the phone remote. It never shows on the projector.</p>
+            <p class="small muted" style="margin:6px 0 0">Show it from <b>Names</b> under the projection preview, or from the phone remote.</p>
           </div>
         </div>
       </fieldset>`;
@@ -233,6 +296,8 @@ function paneNames(p) {
   const setStrap = (patch) => {
     setSetting({ stream: { ...streamCfg(), ...patch } });
     preview();
+    updateStreamPv();
+    remoteSync();
   };
   function bindDesign() {
     const c = streamCfg();
@@ -242,6 +307,7 @@ function paneNames(p) {
       $$('button', box).forEach((b) => (b.onclick = () => (setStrap({ [key]: b.dataset.v }), mark())));
       mark();
     };
+    seg('nOn', 'strapOn');
     seg('nLook', 'strapLook');
     seg('nPlace', 'strapPlace');
     seg('nSize', 'strapSize');
@@ -284,7 +350,7 @@ function paneNames(p) {
     $('#nReset', p).onclick = () => {
       const D = StreamLayout.DEFAULTS;
       const reset = {};
-      Object.keys(D).filter((k) => k.startsWith('strap') && k !== 'strapSecs').forEach((k) => (reset[k] = D[k]));
+      Object.keys(D).filter((k) => k.startsWith('strap') && k !== 'strapSecs' && k !== 'strapOn').forEach((k) => (reset[k] = D[k]));
       setStrap(reset);
       draw();
     };
@@ -318,7 +384,7 @@ function paneRemote(p) {
         </div>
         <ul class="tips">
           <li>Point the phone's camera at the code, or type the address into its browser. On iPhone, <b>Share → Add to Home Screen</b> makes it one tap next time.</li>
-          <li>The remote has big <b>Back</b> and <b>Next</b> buttons, Black, Hide words and Logo, and lists of the slides, the playlist and the names for the stream. Swipe the picture to move on.</li>
+          <li>The remote has big <b>Back</b> and <b>Next</b> buttons, Black, Hide words and Logo, and lists of the slides, the playlist and the names. Swipe the picture to move on.</li>
           <li>A new PIN signs every phone out. Five wrong PINs lock a phone out for a minute.</li>
           <li>A wireless presentation clicker plugged into this computer also works: Page Down / → next, Page Up / ← back, <kbd>.</kbd> black screen.</li>
         </ul>

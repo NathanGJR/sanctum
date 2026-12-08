@@ -31,7 +31,7 @@ npm start
    - **Fixed address:** give the church computer a fixed IP address (a DHCP reservation in the router). The vMix input and the phones' bookmarks then keep working week to week.
 
 **Removing the security warnings (optional):** sign the installers.
-- **Mac:** an Apple Developer ID ($99 a year), plus notarisation. A signed Mac copy could also update itself, like Windows.
+- **Mac:** an Apple Developer ID ($99 a year), plus notarisation.
 - **Windows:** a code-signing certificate, such as Azure Trusted Signing.
 
 electron-builder signs automatically once the certificate is set up (`CSC_LINK`, `CSC_KEY_PASSWORD`). Sanctum runs fine unsigned.
@@ -41,8 +41,9 @@ electron-builder signs automatically once the certificate is set up (`CSC_LINK`,
 Sanctum looks for a new version on GitHub a little after it starts, and every six hours after that. It never installs or restarts by itself, so nothing changes in the middle of a service.
 
 - When there is one, an **Update** button appears in the toolbar. It opens **Settings → Updates**, which shows what's new.
-- **Windows:** *Download* fetches it in the background. It installs when you close Sanctum, or straight away with *Restart and install now*.
-- **Mac:** *Open the download page* opens the release. Download the `.dmg` and drag Sanctum into Applications over the old one. The Mac version isn't code-signed, so macOS won't let it replace itself.
+- *Download* fetches it in the background, with no trip to GitHub. It installs when you close Sanctum, or straight away with *Restart and install now*, which opens the new version.
+- **Windows:** the installer runs quietly.
+- **Mac:** Sanctum checks the download against the checksum GitHub publishes, then swaps the new Sanctum.app in for the old one once Sanctum has closed. If that can't happen (a copy run from the disk image or from Downloads, or in a folder this user can't change), it opens the downloaded installer to drag into Applications. If anything goes wrong, the old version stays and the installer opens. Copies older than 1.0.2 open the download page instead.
 - The library stays through every update. It lives in the user's data folder, not with the app. A full backup before a big update never hurts.
 - Settings → Updates can turn off the automatic look; *Check now* still works.
 
@@ -72,10 +73,12 @@ The layout follows Holyrics: tabs across the top, the playlist and the projectio
 
 | Tab | What's in it |
 |---|---|
-| **Songs** (⌘/Ctrl+1) | Song list and search on the left, the song's slides in the middle, themes along the bottom. Double-click a slide to present it. While a song is live, one click moves to a slide. |
-| **Bible** (⌘/Ctrl+2) | Version buttons (KJV, WEB…), a reference box, and books → chapters → verses. Click a verse to project it. → keeps going verse by verse, then into the next chapter. Shift- or Ctrl-click selects several verses; *Add to playlist* saves them. |
+| **Songs** (⌘/Ctrl+1) | Song list and search on the left, the song's slides in the middle, themes along the bottom. **Online** finds a song's words on the internet. |
+| **Bible** (⌘/Ctrl+2) | Version buttons (KJV, WEB…), a reference box, and books → chapters → verses. → keeps going verse by verse, then into the next chapter. Shift- or Ctrl-click selects several verses; *Add to playlist* saves them. |
 | **Media** (⌘/Ctrl+3) | Photos and videos. Double-click to project. Right-click to use one as a background or as the wallpaper. |
 | **Presentations** (⌘/Ctrl+4) | PowerPoint, Keynote and PDF. Each slide becomes a picture. .pptx, .key and .odp need LibreOffice, PowerPoint or Keynote installed; a PDF always works. |
+
+**Click to preview, double-click to show.** A click on a slide, a verse or a search result only puts it in the **Preview** strip above the projection preview. Double-click it, press Enter (Return on a Mac) or click **Show** to put it on the projector and the stream. Once something is showing, → and ← move through it straight away.
 
 The **Playlist** holds the order of service. Drag things into it and reorder them. ⌘/Ctrl+Z undoes changes. → on the last slide of a song moves on to the next item.
 
@@ -95,9 +98,9 @@ Changes reach the stream as they happen; nothing is polled. Stream videos stay i
 
 **Side by side.** Lyrics can instead take one half of the picture while the camera keeps the other (*Lyrics → Side by side*). Choose left or right and the width (35–60%). Optionally vMix moves the camera into the free half: tick *Move the camera into the other half in vMix*, type the vMix computer's address and the camera input numbers or names, and turn on vMix's *Settings → Web Controller*. **Test** moves the camera over and back.
 
-## Names on the stream
+## Names
 
-**Settings → Names on the stream**: add the preacher and the worship leader (name and role). A caption — *Pastor James Mensah · PREACHING* — comes in over the camera for 8 seconds (adjustable, or until hidden), above any lower third. It never shows on the projector. Show it from **Names** under the projection preview or from the phone remote, or let it come up by itself when the first song starts (worship leader) or with the first scripture (preacher).
+**Settings → Names**: add the preacher and the worship leader (name and role). A caption — *Pastor James Mensah · PREACHING* — comes in on the projector and over the stream's camera for 8 seconds (adjustable, or until hidden), above any lower third. *Show on* picks the projector and the stream, or only one of them. Show it from **Names** under the projection preview or from the phone remote, or let it come up by itself when the first song starts (worship leader) or with the first scripture (preacher).
 
 **Caption design** (same page): the style (accent edge, rounded, underline, two-tone or text only), where it sits (lower left, middle or right, or upper left or right), size, font, box colour and how solid it is (or the lower-third colour), accent colour (or the theme's), name colour, role in capitals, and how it comes in (wipe, rise or fade). The preview plays every change, with or without a verse below it, and a caption already on the stream changes straight away.
 
@@ -105,9 +108,21 @@ Changes reach the stream as they happen; nothing is polled. Stream videos stay i
 
 **Settings → Phone remote** → tick *Allow phones to control Sanctum*. Scan the QR code (or type the address, like `http://192.168.1.20:7780/remote`) on a phone or tablet on the church Wi-Fi, and type the 4-digit PIN. No app is needed.
 
-The remote shows what is on the screen, with big **Back** and **Next** buttons, **Black**, **Hide words** and **Logo**, and lists of the live item's slides, the playlist, and the names for the stream — tap one to show it. Swipe the picture to move on. A new PIN signs every phone out; five wrong PINs lock a phone out for a minute.
+The remote shows what is on the screen, with big **Back** and **Next** buttons, **Black**, **Hide words** and **Logo**, and lists of the live item's slides, the playlist, and the names — tap one to show it. Swipe the picture to move on.
+
+The **Open** tab lets the preacher open things without the tech desk: search songs, slides and verses (`rom 8 28`, or words from the verse), pick a verse from the Bible (book → chapter → verse), or list the songs, slides and media. Tapping one shows it; **+** adds it to the playlist instead. A new PIN signs every phone out; five wrong PINs lock a phone out for a minute.
 
 A wireless presentation clicker plugged into the Sanctum computer works too: Page Down / → next, Page Up / ← back, `.` black screen (the console window must be in front).
+
+## Find a song online
+
+**Songs → Online** (or ⌘/Ctrl+Shift+S, or *Find … online* at the end of a search) looks a song up by its name, the artist, or both, in [LRCLIB](https://lrclib.net), a free lyrics library that needs no account. Pick a result and Sanctum splits the words into parts: a stanza sung more than once is the chorus, one sung just before each chorus the pre-chorus, and a different part late in the song the bridge. It also works out the order they're sung in (`V1 C V2 C B C`). *Add to my songs* saves it, *Add to songs and playlist* also puts it in the service, and *Edit first…* opens it in the song editor. Only what you type in the search box is sent. Check the words before the service, and showing song words in church needs a licence, such as CCLI.
+
+## Mac or Windows
+
+Sanctum follows the computer it's on. On a Mac, shortcuts read ⌘ ⇧ ⌥ and Return, and the main button of a dialog is on the right. On Windows they read Ctrl, Shift, Alt and Enter, and the main button comes first. In this README, ⌘/Ctrl means ⌘ on a Mac and Ctrl on Windows.
+
+The console window scales: make it smaller and everything shrinks to fit, larger and it grows (from half size up to a third bigger). *Settings → General → Size → Always 100%* keeps it at its normal size. The projector window is never scaled.
 
 ## Media folders
 
@@ -198,8 +213,9 @@ Settings → Backup & help → *Open the data folder* opens it. *Save a full bac
 
 ## Test
 
-`npm run smoke` launches the app with a throwaway library and runs 96 checks, including:
+`npm run smoke` launches the app with a throwaway library and runs 121 checks, including:
 
+- clicking previews and double-click or Enter shows, with real mouse clicks, for slides and verses
 - verse-by-verse and chapter-to-chapter navigation, clicking a verse, and B to change version
 - every F-key
 - a theme edit reaching the projector
@@ -215,9 +231,13 @@ Settings → Backup & help → *Open the data folder* opens it. *Save a full bac
 - the slide maker, and a PowerPoint file built by the test
 - two-line lower thirds, name captions, the `.` clicker key
 - the phone remote: wrong and right PINs, Next, playlist, Black, names, and signing phones out
+- the phone's Open tab: a verse from the Bible picker, a search, + to add to the playlist, and the song list
 - small pictures for media, still previews in the console, moving backgrounds pausing behind black, and the stream preview only while open
 - the name caption's design, and the light look
 - finding a new version (from a stand-in GitHub), the toolbar's Update button and Settings → Updates
+- on a Mac, downloading it inside Sanctum, catching a damaged download, and swapping a stand-in Sanctum.app for the new one
+- Find a song online (against a stand-in lyrics library, with a made-up song): verses, chorus and bridge, and the sung order
+- name captions on the projector and its preview, Mac-style shortcut labels, and the console scaling with its window
 - uninstalling: greyed out in a copy that isn't installed, the Trash plan on a Mac (the library only when ticked), and the tick box in the question
 - a full backup and restoring it (and refusing a folder that isn't a backup)
 

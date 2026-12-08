@@ -25,15 +25,59 @@ if (CAN_SPEAK) {
 const CACHE = path.join(__dirname, '.cache');
 const { makePptx, fakeHolyrics, fakeVmix, OPENLYRICS } = require('./fixtures');
 
-// A stand-in for GitHub's "latest release" answer, so the update notice is checked without the internet.
+// A stand-in for GitHub's "latest release" answer, so the update notice is checked without the internet. On a
+// Mac it also offers a small .dmg holding a stand-in Sanctum.app, to check the download and the swap.
 const UPDATE_PORT = 7796;
+const UPD = { dmg: null, size: 0, digest: '', corrupt: false, target: null };
+if (process.platform === 'darwin') {
+  const fakeApp = (dir, ver) => {
+    fs.mkdirSync(path.join(dir, 'Contents/Resources'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Contents/Resources/version.txt'), ver);
+  };
+  fakeApp(path.join(TMP, 'upd-src/Sanctum.app'), '9.9.0');
+  UPD.dmg = path.join(TMP, 'Sanctum-9.9.0-mac.dmg');
+  require('child_process').execFileSync('hdiutil', ['create', '-quiet', '-srcfolder', path.join(TMP, 'upd-src'), '-volname', 'Sanctum 9.9.0', '-format', 'UDZO', '-ov', UPD.dmg]);
+  const bytes = fs.readFileSync(UPD.dmg);
+  UPD.size = bytes.length;
+  UPD.digest = 'sha256:' + require('crypto').createHash('sha256').update(bytes).digest('hex');
+  UPD.target = path.join(TMP, 'Applications/Sanctum.app'); // the copy that gets updated
+  fakeApp(UPD.target, '1.0.1');
+  process.env.SANCTUM_UPDATE_TEST_BUNDLE = UPD.target;
+  process.env.SANCTUM_UPDATE_NO_OPEN = '1'; // a failed swap would open the installer in Finder
+}
 require('http')
   .createServer((req, res) => {
+    if (UPD.dmg && req.url.endsWith('.dmg')) {
+      const bytes = fs.readFileSync(UPD.dmg);
+      if (UPD.corrupt) bytes[bytes.length >> 1] ^= 0xff;
+      res.setHeader('Content-Length', bytes.length);
+      return res.end(bytes);
+    }
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ tag_name: 'v9.9.0', html_url: 'https://github.com/NathanGJR/sanctum/releases/tag/v9.9.0', body: '- Faster lyrics\n- A test release' }));
+    const assets = UPD.dmg ? [{ name: 'Sanctum-9.9.0-mac.dmg', browser_download_url: `http://127.0.0.1:${UPDATE_PORT}/Sanctum-9.9.0-mac.dmg`, size: UPD.size, digest: UPD.digest }] : [];
+    res.end(JSON.stringify({ tag_name: 'v9.9.0', html_url: 'https://github.com/NathanGJR/sanctum/releases/tag/v9.9.0', body: '- Faster lyrics\n- A test release', assets }));
   })
   .listen(UPDATE_PORT, '127.0.0.1');
 process.env.SANCTUM_UPDATE_URL = `http://127.0.0.1:${UPDATE_PORT}/latest`;
+
+// A stand-in for LRCLIB (Find a song online), with a made-up song: verse, chorus, verse, chorus, bridge, chorus.
+const LYRICS_PORT = 7797;
+const TEST_SONG = [
+  'Morning light upon the hills\nEvery valley hears Your name\nEvery heart that You have filled\nSings Your mercy, sings Your fame',
+  'Hallelujah, You are near\nHallelujah, cast out fear\nYou are faithful, You are here\nHallelujah',
+  'When the evening shadows fall\nStill Your promise holds me fast\nYou have answered when I call\nYou will keep me to the last',
+  'Hallelujah, You are near\nHallelujah, cast out fear\nYou are faithful, You are here\nHallelujah',
+  'Nothing can separate\nNothing can take Your place\nNothing can separate\nMe from Your love and grace\nLifted by mercy\nHeld by grace',
+  'Hallelujah, You are near\nHallelujah, cast out fear\nYou are faithful, You are here\nHallelujah',
+].join('\n\n');
+require('http')
+  .createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    const q = new URL(req.url, 'http://x').searchParams.get('q') || '';
+    res.end(JSON.stringify(/morning/i.test(q) ? [{ id: 1, trackName: 'Morning Light (Test Song)', artistName: 'Sanctum Test Choir', albumName: 'Tests', duration: 201, instrumental: false, plainLyrics: TEST_SONG }, { id: 2, trackName: 'Morning Light (Instrumental)', artistName: 'Sanctum Test Choir', instrumental: true, plainLyrics: null }] : []));
+  })
+  .listen(LYRICS_PORT, '127.0.0.1');
+process.env.SANCTUM_LYRICS_URL = `http://127.0.0.1:${LYRICS_PORT}`;
 
 require('../src/main/main.js');
 
@@ -149,6 +193,19 @@ app.whenReady().then(async () => {
     await wait(ms);
   };
   const liveFooter = () => js(`S.live ? S.live.slides[S.live.index].content.footer : null`);
+  // A real mouse click (or double-click) in the middle of the element.
+  const mouse = async (sel, clicks = 1) => {
+    const z = op.webContents.getZoomFactor(); // the console scales with its window
+    const c = await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.scrollIntoView({ block: "center" }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    const r = { x: Math.round(c.x * z), y: Math.round(c.y * z) };
+    op.webContents.sendInputEvent({ type: 'mouseMove', ...r });
+    for (let n = 1; n <= clicks; n++) {
+      op.webContents.sendInputEvent({ type: 'mouseDown', ...r, button: 'left', clickCount: n });
+      op.webContents.sendInputEvent({ type: 'mouseUp', ...r, button: 'left', clickCount: n });
+      await wait(60);
+    }
+    await wait(450);
+  };
   try {
     await shot(op, '01-first-run');
     check('themes created on first run', (await js(`S.lib.themes.length`)) >= 5);
@@ -202,17 +259,31 @@ app.whenReady().then(async () => {
     f = await liveFooter();
     check('← from 4:1 goes back to the end of chapter 3', f === 'John 3:36 (KJV)', f);
 
-    // click a verse
-    await js(`$('#bVerses .vrow[data-v="5"]').click()`);
-    await wait(700);
+    // a click on a verse only previews it; a double-click or Enter shows it
+    await mouse('#bVerses .vrow[data-v="5"]');
     f = await liveFooter();
-    check('clicking a verse projects it', f === 'John 3:5 (KJV)', f);
+    check('one click on a verse only previews it (the projector stays put)', f === 'John 3:36 (KJV)', f);
+    f = await js(`$('#cueLabel').textContent + ' | ' + $('#cuePreview').textContent`);
+    check('the Preview strip shows the clicked verse', f.startsWith('John 3:5 | ') && /born of water/i.test(f), f);
+    await shot(op, '04b-verse-preview');
+    await mouse('#bVerses .vrow[data-v="5"]', 2);
+    f = await liveFooter();
+    check('double-clicking a verse shows it', f === 'John 3:5 (KJV)', f);
+    await mouse('#bVerses .vrow[data-v="7"]');
+    await key('Down');
+    f = await liveFooter();
+    check('↓ moves the preview, not the projector', f === 'John 3:5 (KJV)' && (await js(`$('#cueLabel').textContent`)) === 'John 3:8', f);
+    await key('Return');
+    await wait(300);
+    f = await liveFooter();
+    check('Enter shows the previewed verse', f === 'John 3:8 (KJV)', f);
+    check('the Preview marks it as on screen', await js(`$('#cue').classList.contains('on-screen')`));
 
     // B cycles version, same verse
     await key('b');
     await wait(900);
     f = await liveFooter();
-    check('B switches version, same verse', f === 'John 3:5 (WEB)', f);
+    check('B switches version, same verse', f === 'John 3:8 (WEB)', f);
     await key('b');
     await wait(700);
 
@@ -240,6 +311,14 @@ app.whenReady().then(async () => {
     await key('Right');
     f = await js(`S.live.index`);
     check('→ moves to the next slide', f === 2, String(f));
+    await mouse('#songCards .card:nth-child(4)');
+    f = await js(`[S.live.index, S.cue.index].join(' ')`);
+    check('clicking a lyric card while live only previews it', f === '2 3', f);
+    await mouse('#songCards .card:nth-child(4)', 2);
+    f = await js(`S.live.index`);
+    check('double-clicking a lyric card shows it', f === 3, String(f));
+    await js(`goLive(S.live.item, 2)`);
+    await wait(400);
     await shot(output, '06-output-lyrics');
     await cmd('hideText');
     check('F9 hides the words', (await js(`S.clearText`)) === true && (await outJs(`document.querySelector('.stage-content .layer').children.length === 0 || getComputedStyle(document.querySelector('.stage-content .layer').lastElementChild).opacity === '0' || document.querySelector('.stage-content .layer').lastElementChild.classList.contains('hidden')`)) !== null);
@@ -250,6 +329,7 @@ app.whenReady().then(async () => {
     await cmd('wallpaper');
     check('F8 shows the wallpaper', (await outJs(`!document.querySelector('.layer-wall').classList.contains('hidden')`)) === true);
     await cmd('wallpaper');
+    await wait(300); // let the F8 wallpaper toggle settle before the next key
     await key('`');
     await wait(500);
     f = await js(`S.live.item.type`);
@@ -668,7 +748,7 @@ app.whenReady().then(async () => {
     await wait(1100);
     f = await vJs(`(() => { const s = document.querySelector('.sv-strap:not(.out)'); const b = ${lowerBar}; if (!s || !b) return null; return s.textContent + ' | above the bar: ' + (s.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1); })()`);
     check('a name caption shows on the stream, just above the lower third', f === 'Pastor James MensahPreaching | above the bar: true', f);
-    check('…and never on the projector', (await outJs(`!document.querySelector('.sv-strap')`)) === true);
+    check('…and on the projector (Show names on: Projector and stream)', (await outJs(`document.querySelector('#names .sv-strap:not(.out)')?.textContent`)) === 'Pastor James MensahPreaching');
     await shot(vmix, '44-stream-name-caption');
     await js(`openNamesPop($('#btnNames'))`);
     await wait(400);
@@ -734,6 +814,18 @@ app.whenReady().then(async () => {
     await wait(700);
     check('the phone can show the preacher’s name on the stream', (await js(`S.strap && S.strap.id`)) === 'p1');
     await shot(phone, '52-remote-names');
+    await wait(500);
+    f = await outJs(`(() => { const s = document.querySelector('#names .sv-strap:not(.out)'); return s ? s.textContent : null; })()`);
+    check('the name caption shows on the projector too', f === 'Pastor James MensahPreaching', f);
+    f = await js(`$('#livePreview .pv-names .sv-strap:not(.out)')?.textContent || null`);
+    check('…and on the projector preview in the console', f === 'Pastor James MensahPreaching', f);
+    await shot(output, '52a-output-name-caption');
+    await js(`setSetting({ stream: { ...streamCfg(), strapOn: 'stream' } })`);
+    await wait(900);
+    f = await outJs(`!document.querySelector('#names .sv-strap:not(.out)')`);
+    check('“Show names on: Stream” keeps them off the projector', f === true && (await vJs(`!!document.querySelector('.sv-strap:not(.out)')`)) === true);
+    await js(`setSetting({ stream: { ...streamCfg(), strapOn: 'both' } })`);
+    await wait(400);
     await js(`hideStrap()`);
     await pJs(`document.querySelector('#bBlack').click()`);
     await wait(600);
@@ -741,6 +833,43 @@ app.whenReady().then(async () => {
     await pJs(`document.querySelector('#bBlack').click()`);
     await wait(500);
     check('Black on the phone blacks the projector, and again brings it back', f === true && (await js(`S.black`)) === false);
+    // The Open tab: the preacher finds a verse, a song or slides and shows it himself.
+    await pJs(`document.querySelector('[data-t=open]').click()`);
+    await wait(1000);
+    await shot(phone, '52b-remote-open-bible');
+    await pJs(`[...document.querySelectorAll('#openList [data-open^="b:"]')].find((b) => b.textContent === 'Romans').click()`);
+    await wait(800);
+    await pJs(`document.querySelector('#openList [data-open="c:8"]').click()`);
+    await wait(1000);
+    await shot(phone, '52c-remote-open-chapter');
+    await pJs(`document.querySelector('#openList [data-open="v:45:8:28"]').click()`);
+    await wait(1500);
+    f = await liveFooter();
+    check('the phone opens a verse from its Bible picker', f === 'Romans 8:28 (KJV)', f);
+    check('…and then shows its slides, for Back and Next', (await pJs(`document.querySelector('[data-t=slides]').classList.contains('active') && !document.querySelector('#list').classList.contains('hidden')`)) === true);
+    await pJs(`{ document.querySelector('[data-t=open]').click(); const q = document.querySelector('#q'); q.value = 'amazing'; q.dispatchEvent(new Event('input')); }`);
+    await wait(1300);
+    f = await pJs(`[...document.querySelectorAll('#openList .row')].map((r) => r.querySelector('b')?.textContent + '/' + r.querySelector('.kind')?.textContent).join(', ')`);
+    check('searching on the phone finds songs', /Amazing Grace\/(Song|In playlist)/.test(f), f);
+    await shot(phone, '52d-remote-open-search');
+    await pJs(`document.querySelector('#openList .row').click()`);
+    await wait(1600);
+    f = await js(`itemTitle(S.live.item)`);
+    check('tapping a search result on the phone shows it', f === 'Amazing Grace', f);
+    f = await js(`activeService().items.length`);
+    await pJs(`{ document.querySelector('[data-t=open]').click(); const q = document.querySelector('#q'); q.value = 'jn 3 16'; q.dispatchEvent(new Event('input')); }`);
+    await wait(1300);
+    await pJs(`document.querySelector('#openList .row .add').click()`);
+    await wait(900);
+    f = await js(`(activeService().items.length - ${f}) + ' | ' + activeService().items.at(-1).ref`);
+    check('+ on the phone adds it to the playlist instead', /^1 \| jn 3:16$/i.test(f), f);
+    await js(`svcEdit((svc) => svc.items.pop())`);
+    await pJs(`document.querySelector('#q').value = ''; document.querySelector('[data-w=songs]').click()`);
+    await wait(900);
+    f = await pJs(`document.querySelectorAll('#openList .row').length`);
+    check('the phone lists the songs', f === (await js(`S.lib.songs.length`)), String(f));
+    f = await vJs(`fetch('/remote/ask', { method: 'POST', headers: { 'X-Pin': '${pin === '9999' ? '8888' : '9999'}' }, body: '{"q":"books"}' }).then((r) => r.status)`);
+    check('questions without the right PIN are refused', f === 401, String(f));
     f = await vJs(`fetch('/remote/cmd', { method: 'POST', headers: { 'X-Pin': '${pin === '9999' ? '8888' : '9999'}' }, body: '{"cmd":"next"}' }).then((r) => r.status)`);
     check('commands without the right PIN are refused', f === 401, String(f));
     await js(`setSetting({ remote: { ...S.settings.remote, enabled: false } })`);
@@ -796,8 +925,40 @@ app.whenReady().then(async () => {
     await js(`openSettings('updates')`);
     await wait(600);
     f = await js(`$('#uStatus').textContent.trim() + ' | ' + ($('#uGo')?.textContent.trim() || '') + ' | ' + ($('.upd-notes')?.textContent.includes('Faster lyrics') || false)`);
-    check('Settings → Updates says what is new and how to get it', /^Sanctum 9\.9\.0 is available\. You have \d+\.\d+\.\d+\. \| Open the download page \| true$/.test(f), f);
+    const getIt = UPD.dmg ? 'Download — installs when you close Sanctum' : 'Open the download page';
+    check('Settings → Updates says what is new and how to get it', new RegExp(`^Sanctum 9\\.9\\.0 is available\\. You have \\d+\\.\\d+\\.\\d+\\. \\| ${getIt} \\| true$`).test(f), f);
     await shot(op, '58-settings-updates');
+    if (UPD.dmg) {
+      // On a Mac, Sanctum downloads the new version itself (no trip to GitHub) and checks it before installing.
+      const until = async (expr, ms = 20000) => {
+        for (const t = Date.now(); Date.now() - t < ms; await wait(200)) if (await js(expr)) return true;
+        return false;
+      };
+      const updDir = path.join(app.getPath('temp'), 'sanctum-update');
+      fs.rmSync(updDir, { recursive: true, force: true });
+      UPD.corrupt = true;
+      await js(`$('#uGo').click()`);
+      await until(`S.update.status === 'error'`);
+      f = await js(`S.update.status + ' | ' + S.update.error`);
+      check('a damaged update download is caught by its checksum', f === 'error | The download was damaged. Try again.', f);
+      UPD.corrupt = false;
+      await js(`api.updates.check()`);
+      await until(`S.update.status === 'available' && !!$('#uGo')`);
+      await js(`$('#uGo').click()`);
+      await until(`S.update.status === 'ready'`);
+      f = await js(`S.update.status + ' | ' + $('#btnUpdate').textContent.trim() + ' | ' + ($('#uNow')?.textContent.trim() || '') + ' | ' + $('#uStatus').textContent.trim()`);
+      check('Download gets the new version inside Sanctum', f === 'ready | Update ready | Restart and install now | Sanctum 9.9.0 is ready. It installs when you close Sanctum, or now if you restart.', f);
+      await shot(op, '58a-settings-update-ready');
+      // The swap, as it runs once Sanctum has closed: here for the stand-in Sanctum.app, after a process that has ended.
+      const ended = require('child_process').spawnSync('true').pid;
+      const how = require('../src/main/updates').installNow({ pid: ended, reopen: false });
+      const log = path.join(updDir, 'install.log');
+      for (const t = Date.now(); Date.now() - t < 30000 && !/installed|could not/.test(fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''); ) await wait(250);
+      const ver = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : 'none');
+      f = [how, ver(path.join(UPD.target, 'Contents/Resources/version.txt')), fs.readdirSync(path.dirname(UPD.target)).join(','), fs.existsSync(path.join(updDir, 'Sanctum-9.9.0-mac.dmg'))].join(' | ');
+      const swapped = f === 'installing | 9.9.0 | Sanctum.app | false';
+      check('…and puts it in place of the old Sanctum.app when Sanctum closes', swapped, swapped ? f : f + '\n' + ver(log));
+    }
     await js(`closeModal()`);
 
     // ---- Removing Sanctum from this computer
@@ -825,6 +986,39 @@ app.whenReady().then(async () => {
       return open + ' | ' + JSON.stringify(await p);
     })()`);
     check('the uninstall question has its own tick box, and Enter alone doesn’t confirm it', f === 'true | {"checked":true}', f);
+
+    // ---- Find a song online: search by name or artist, and the song builds itself
+    await js(`openSongFinder('morning light')`);
+    await wait(1400);
+    f = await js(`[$$('.sf-row').length, $$('.sf-order kbd').map((k) => k.textContent).join(' '), $$('.sf-part .tag').map((t) => t.textContent).join(', ')].join(' | ')`);
+    check('Find a song online lists songs with words, and splits one into verses, chorus and bridge', f === '1 | V1 C V2 C B C | Verse 1, Chorus, Verse 2, Bridge', f);
+    await shot(op, '58b-find-song-online');
+    await js(`[...$$('.modal footer .btn')].find((b) => /Add to my songs/.test(b.textContent)).click()`);
+    await wait(1000);
+    f = await js(`(() => { const s = S.lib.songs.find((x) => x.title === 'Morning Light (Test Song)'); return s ? [s.author, s.arrangement, S.view.songs.item.refId === s.id, S.view.songs.slides.filter((x) => !x.title).map((x) => x.label).join(',')].join(' | ') : null; })()`);
+    check('…and adds it to the songs, ready to show', f === 'Sanctum Test Choir | V1 C V2 C B C | true | Verse 1,Chorus,Verse 2,Chorus,Bridge,Chorus', f);
+    await js(`openSongFinder('nothing like this')`);
+    await wait(1000);
+    f = await js(`$('.sf-results').textContent`);
+    check('…and says so when nothing is found', /No songs with words found/.test(f), f);
+    await js(`closeModal()`);
+
+    // ---- The Mac way on a Mac; the console scales with its window
+    if (process.platform === 'darwin') {
+      f = await js(`[$('[data-mode="songs"]').title, $('#btnQuick').title, $('#cueGo').title].join(' | ')`);
+      check('shortcuts read the Mac way on a Mac', f === 'Songs (⌘1) | Make a slide right now (⇧⌘N) | Show it on the projector (Return)', f);
+    }
+    const opSize = op.getSize();
+    op.setContentSize(1000, 600);
+    await wait(700);
+    const zSmall = op.webContents.getZoomFactor();
+    const fitsWhy = await js(`[document.documentElement.scrollWidth, innerWidth, document.documentElement.scrollHeight, innerHeight].join(',') + ' ' + [...document.querySelectorAll('body *')].filter((el) => { const b = el.getBoundingClientRect(); return b.width && b.right > innerWidth + 1 && !el.closest('.hidden') && !/blob/.test(el.className); }).slice(0, 6).map((el) => (el.id || String(el.className) || el.tagName).slice(0, 30) + '@' + Math.round(el.getBoundingClientRect().right)).join(' ')`);
+    const [sw, iw, sh, ih] = fitsWhy.split(',').map(Number);
+    const fits = sw <= iw + 1 && sh <= ih + 1;
+    op.setSize(opSize[0], opSize[1]);
+    await wait(700);
+    f = `${zSmall} → ${op.webContents.getZoomFactor()} (page ${fitsWhy})`;
+    check('a smaller window shows all of the console, smaller, and grows back', zSmall < 0.75 && fits === true && op.webContents.getZoomFactor() > 0.9, f);
 
     // ---- Moving to another computer: a full backup, and restoring it (last: the app would restart here)
     const usb = path.join(TMP, 'usb');

@@ -11,9 +11,76 @@ const cleanErr = (e) => String(e?.message || e).replace(/^Error invoking remote 
 const plural = (n, w, many) => `${n} ${n === 1 ? w : many || w + 's'}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// ---------------------------------------------------------------- the Mac way and the Windows way
+// Shortcut labels are written once, the Windows way ("Ctrl+Shift+N", "Enter"). On a Mac they read the Mac way
+// (⇧⌘N, ⌥1, ⌘↩, Return) and Ctrl-click reads ⌘-click. Dialogs follow each system too: the Mac puts the main
+// button last (Cancel, OK), Windows puts it first (OK, Cancel).
+const isWin = api.platform === 'win32';
+function keyText(s) {
+  if (!s || !/Ctrl|Alt\+|Shift\+|Enter|⌘/.test(s)) return s;
+  if (!isMac) return s.replace(/⌘\/Ctrl\+?/g, 'Ctrl+').replace(/⌘/g, 'Ctrl+');
+  if (s === 'Enter') return 'Return';
+  return s
+    .replace(/⌘\/Ctrl\+?/g, '⌘')
+    .replace(/((?:Ctrl\+|Alt\+|Shift\+|[⌘⌥⇧])+)(Enter|F\d{1,2}|↵|[A-Z0-9,.`])/g, (_, mods, key) => {
+      const has = (re) => re.test(mods);
+      if (key === 'Y' && has(/Ctrl|⌘/) && !has(/Alt|⌥|Shift|⇧/)) return '⇧⌘Z'; // redo
+      return (has(/Alt|⌥/) ? '⌥' : '') + (has(/Shift|⇧/) ? '⇧' : '') + (has(/Ctrl|⌘/) ? '⌘' : '') + (key === 'Enter' || key === '↵' ? '↩' : key);
+    })
+    .replace(/\bCtrl\b/g, '⌘')
+    .replace(/(\(|\bor |\bthen |\bpress |, )Enter\b/g, '$1Return')
+    .replace(/\bEnter(?= shows| or |\))/g, 'Return');
+}
+const KEY_ATTRS = ['title', 'placeholder', 'aria-label'];
+// never touch words people wrote: lyrics, titles, verses, names
+const KEY_SKIP = '.stage, .preview, .host, .c-body, .card, .vrow, .sres, #songList, #serviceList, #palList, .media-card, #cueLabel, #liveInfo, textarea, [contenteditable]';
+function keyAttrs(el) {
+  for (const a of KEY_ATTRS) {
+    const v = el.getAttribute?.(a);
+    const n = v && keyText(v);
+    if (n && n !== v) el.setAttribute(a, n);
+  }
+}
+function platformize(node) {
+  if (node.nodeType === 3) {
+    if (!node.parentElement?.closest(KEY_SKIP)) {
+      const n = keyText(node.data);
+      if (n !== node.data) node.data = n;
+    }
+    return;
+  }
+  if (node.nodeType !== 1) return;
+  keyAttrs(node);
+  node.querySelectorAll('[title], [placeholder], [aria-label]').forEach(keyAttrs);
+  if (node.closest(KEY_SKIP)) return;
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
+    acceptNode: (t) => (/Ctrl|Alt\+|Shift\+|Enter|⌘/.test(t.data) && !t.parentElement.closest(KEY_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+  });
+  const list = [];
+  for (let t; (t = walk.nextNode()); ) list.push(t);
+  list.forEach(platformize);
+}
+function watchPlatform() {
+  platformize(document.body);
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'attributes') keyAttrs(m.target);
+      else m.addedNodes.forEach(platformize);
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: KEY_ATTRS });
+}
+/** Windows: the main button comes first. Only the buttons after the last spacer move. */
+function orderFooter(foot) {
+  if (!isWin || !foot) return;
+  const kids = [...foot.children];
+  const cut = kids.map((k) => k.classList.contains('spacer')).lastIndexOf(true);
+  kids.slice(cut + 1).reverse().forEach((k) => foot.appendChild(k));
+}
+
 // ---------------------------------------------------------------- icons (stroke icons on a 24×24 grid)
 const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3C9.5 5.6 8.2 8.6 8.2 12s1.3 6.4 3.8 9"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z"/>',
   computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
@@ -538,6 +605,7 @@ async function select(item, from = 'library', { show = true } = {}) {
     navBibleTo(item.ref);
     if (show) setMode('bible');
     else renderService();
+    buildSlides(item).then((slides) => cue(item, null, slides));
     return;
   }
   const slides = await buildSlides(item);
@@ -545,7 +613,60 @@ async function select(item, from = 'library', { show = true } = {}) {
   renderView(m);
   if (show && S.mode !== m) setMode(m);
   else renderService();
+  cue(item, S.view[m].cursor, slides);
 }
+
+// ---------------------------------------------------------------- preview
+// A click only shows a slide or verse in the Preview strip. Double-click, Enter or Show puts it on the
+// projector and the stream, so nothing reaches the screen by accident.
+S.cue = null;
+function cue(item, index, slides, extra = {}) {
+  S.cue = item && slides?.length ? { item, slides, index: clamp(index ?? startIndex(item, slides), 0, slides.length - 1), ...extra } : null;
+  renderCue();
+}
+function renderCue() {
+  const c = S.cue;
+  const box = $('#cue');
+  box.classList.toggle('empty', !c);
+  $('#cueGo').disabled = !c;
+  if (!c) {
+    $('#cuePreview').innerHTML = '';
+    $('#cueLabel').textContent = 'Click a slide or verse';
+    return markCue();
+  }
+  const s = c.slides[c.index];
+  Render.renderStatic($('#cuePreview'), { content: s.content, background: s.background || null, style: s.style || null }, S.settings);
+  $('#cueLabel').textContent = c.item.type === 'bible' ? c.item.ref : `${itemTitle(c.item)} · ${c.slides.length > 1 ? `${s.label || 'Slide'} (${c.index + 1} of ${c.slides.length})` : itemSub(c.item) || ''}`.replace(/ · $/, '');
+  markCue();
+}
+function markCue() {
+  const c = S.cue;
+  let on = !!(c && S.live && S.live.item === c.item && S.live.index === c.index);
+  if (c && !on && c.item.type === 'bible') {
+    // the same verse can be on screen from another passage (the chapter, a playlist reading)
+    const ls = liveBibleSlide();
+    const cs = c.slides[c.index];
+    on = !!(ls && cs?.verses && ls.book === cs.book && ls.chapter === cs.chapter && cs.verses.some((v) => ls.verses.includes(v)));
+  }
+  $('#cue').classList.toggle('on-screen', on);
+}
+async function showCue() {
+  const c = S.cue;
+  if (!c) return;
+  if (c.verse) return projectVerse(c.verse); // one verse: carries on verse by verse from there
+  return goLive(c.item, c.index, c.slides);
+}
+/** The verse (or the selected verses) under the cursor in the Bible tab, in the Preview strip. */
+async function cueVerse() {
+  if (!bibleNow()) return;
+  const several = BV.sel.size > 1;
+  const ref = several ? bibleSelRef().replace(/^.+?(?= \d+:)/, Books.bookName(BV.book)) : `${Books.bookName(BV.book)} ${BV.chapter}:${BV.cursor}`;
+  const item = { type: 'bible', ref };
+  const slides = await buildSlides(item);
+  cue(item, null, slides, several ? {} : { verse: BV.cursor });
+}
+$('#cueGo').onclick = showCue;
+$('#cue').ondblclick = (e) => !e.target.closest('button') && showCue();
 
 function stateFor(slide) {
   const th = defaultTheme('song');
@@ -709,6 +830,7 @@ async function setTranslation(abbr) {
   }
   renderBible();
   renderService();
+  if (S.cue?.item.type === 'bible' && !S.cue.item.translation) cue(S.cue.item, S.cue.index, await buildSlides(S.cue.item), S.cue.verse ? { verse: S.cue.verse } : {});
   toast('Bible version: ' + abbr.toUpperCase());
 }
 function cycleVersion() {
@@ -798,7 +920,9 @@ function renderService() {
       if (e.target.closest('.x')) return removeFromService(item);
       select(item, 'service');
     };
-    li.ondblclick = (e) => !e.target.closest('.x') && select(item, 'service').then(() => goLive(item)); // Holyrics: double-click presents
+    li.ondblclick = (e) => {
+      if (!e.target.closest('.x')) select(item, 'service').then(() => goLive(item)); // Holyrics: double-click presents
+    };
     li.oncontextmenu = (e) => {
       e.preventDefault();
       ctxMenu(
@@ -865,7 +989,9 @@ function handleServiceDrop(e, targetIdx) {
     e.preventDefault();
     $('#serviceList').classList.add('drop-end');
   };
-  box.ondragleave = (e) => !box.contains(e.relatedTarget) && $('#serviceList').classList.remove('drop-end');
+  box.ondragleave = (e) => {
+    if (!box.contains(e.relatedTarget)) $('#serviceList').classList.remove('drop-end');
+  };
   box.ondrop = (e) => {
     e.preventDefault();
     $('#serviceList').classList.remove('drop-end');
@@ -982,11 +1108,11 @@ function renderCards(box, v, pics, emptyText) {
     else if (slide.title) body = `<div class="c-body title-slide">${esc(slide.content.text)}${slide.content.footer ? `<span>${esc(slide.content.footer)}</span>` : ''}</div>`;
     else body = `<div class="c-body">${esc(slide.content.text)}</div>`;
     c.innerHTML = `<div class="c-head"><span class="tag" style="--g:${groupColor(slide.label, v.item.type)}">${esc(slide.label || 'Slide')}</span><span class="n">${i + 1}</span></div>${body}`;
-    // Holyrics: double-click a paragraph to present; once presenting, one click moves to it.
+    // A click previews the slide; a double-click (or Enter) shows it.
     c.onclick = () => {
-      if (S.live?.item === v.item) return goLive(v.item, i, v.slides);
       v.cursor = i;
       markCards(box, v);
+      cue(v.item, i, v.slides);
     };
     c.ondblclick = () => goLive(v.item, i, v.slides);
     const pres = v.item.type === 'presentation' ? presById(v.item.refId) : null;
@@ -1021,6 +1147,7 @@ function markCards(box, v) {
   target?.scrollIntoView({ block: 'nearest' });
 }
 function renderMarks() {
+  markCue();
   markCards($('#songCards'), S.view.songs);
   markCards($('#presCards'), S.view.pres);
   markBible();
@@ -1086,7 +1213,9 @@ function renderSongHead() {
     e.dataTransfer.dropEffect = 'copy';
     grid.classList.add('drop-bg');
   };
-  grid.ondragleave = (e) => !grid.contains(e.relatedTarget) && grid.classList.remove('drop-bg');
+  grid.ondragleave = (e) => {
+    if (!grid.contains(e.relatedTarget)) grid.classList.remove('drop-bg');
+  };
   grid.ondrop = async (e) => {
     grid.classList.remove('drop-bg');
     const item = S.view.songs?.item;
@@ -1124,7 +1253,10 @@ function renderSongs() {
       return ta - tb || a.title.localeCompare(b.title);
     });
   $('#songCount').textContent = S.lib.songs.length;
-  list.innerHTML = songs.length ? '' : `<li class="empty">${q ? `No songs match “${esc(q)}”.` : 'No songs yet. Click New to type one in, or import .txt lyrics.'}</li>`;
+  list.innerHTML = songs.length
+    ? ''
+    : `<li class="empty">${q ? `No songs match “${esc(q)}”.` : 'No songs yet. Click New to type one in, or find one online.'}<button class="btn sf-find" id="songFindOnline">${icon('globe')}Find ${q ? `“${esc(q)}”` : 'a song'} online</button></li>`;
+  if (!songs.length) $('#songFindOnline').onclick = () => openSongFinder(q);
   const cur = S.view.songs?.item;
   songs.forEach((song) => {
     const li = document.createElement('li');
@@ -1171,6 +1303,7 @@ $('#songSearch').onkeydown = (e) => {
   }
 };
 $('#btnNewSong').onclick = () => openSongEditor(null);
+$('#btnFindSong').onclick = () => openSongFinder($('#songSearch').value.trim());
 $('#btnImportSongs').onclick = importSongs;
 function importSongs() {
   openSongImport('holyrics');
@@ -1185,9 +1318,10 @@ setupDrop($('#songLib'), (paths) => {
 const themeOptions = (cur, kind = 'song') =>
   `<option value="">Default — ${esc(defaultTheme(kind).name)}</option>` + S.lib.themes.map((t) => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
 const bgBtnHtml = (id) => `<button class="btn" id="${id}" style="justify-content:flex-start"><span class="bg-mini"></span><span class="bg-lbl"></span></button>`;
-function openSongEditor(song) {
+/** draft: the start of a new song (from Find a song online). */
+function openSongEditor(song, draft = null) {
   const isNew = !song;
-  const s = song ? { ...song } : { id: uid(), title: '', author: '', ccli: '', arrangement: '', lyrics: '[Verse 1]\n\n\n[Chorus]\n', bg: '', themeId: '' };
+  const s = song ? { ...song } : { id: uid(), title: '', author: '', ccli: '', arrangement: '', lyrics: '[Verse 1]\n\n\n[Chorus]\n', bg: '', themeId: '', ...(draft || {}) };
   s.bg = normBgRef(s.bg);
   const body = document.createElement('div');
   body.innerHTML = `
@@ -1511,18 +1645,25 @@ function renderVerses() {
         BV.sel = new Set();
         for (let x = Math.min(BV.anchor, v); x <= Math.max(BV.anchor, v); x++) BV.sel.add(x);
         BV.cursor = v;
-        return markBible();
+        markBible();
+        return cueVerse();
       }
       if (e.metaKey || e.ctrlKey) {
         BV.sel.has(v) ? BV.sel.delete(v) : BV.sel.add(v);
         BV.anchor = v;
         BV.cursor = v;
-        return markBible();
+        markBible();
+        return cueVerse();
       }
       BV.anchor = v;
       BV.cursor = v;
       BV.sel = new Set([v]);
-      projectVerse(v); // Holyrics: book, chapter, verse — three clicks to the screen
+      markBible();
+      cueVerse(); // a click previews; a double-click or Enter shows it
+    };
+    row.ondblclick = (e) => {
+      if (e.shiftKey || e.metaKey || e.ctrlKey) return;
+      projectVerse(+row.dataset.v);
     };
     row.oncontextmenu = (e) => {
       e.preventDefault();
@@ -1637,6 +1778,7 @@ $('#bRef').oninput = () => {
   refTimer = setTimeout(() => {
     const ok = navBibleTo($('#bRef').value);
     $('#bRef').style.borderColor = !$('#bRef').value.trim() || ok ? '' : '#a8323b';
+    if (ok && $('#bRef').value.trim()) cueVerse(); // the Preview follows the typing; Enter shows it
   }, 120);
 };
 $('#bRef').onkeydown = async (e) => {
@@ -1696,6 +1838,7 @@ function runBibleSearch() {
       renderBooks();
       renderChapters();
       renderVerses();
+      cueVerse();
     };
     row.onclick = go;
     row.ondblclick = () => {
@@ -2023,6 +2166,14 @@ $('#btnThemes').onclick = () => openThemeEditor();
 // The projection preview. Moving backgrounds hold still here unless Settings → General asks for motion:
 // the projector shows the movement, and the console is not drawing it a second time.
 const liveStage = new Render.LiveStage($('#livePreview'), { audio: false, still: true });
+// the name caption, as the projector shows it (Settings > Names > Show names on)
+const livePvNames = new StreamView(Object.assign(document.createElement('div'), { className: 'pv-names' }));
+$('#livePreview').appendChild(livePvNames.host);
+function updateLivePvNames() {
+  const cfg = streamCfg();
+  livePvNames.updateStrap(cfg.strapOn !== 'stream' ? S.strap : null, cfg, 'off', 400, lastState?.style?.accent);
+  livePvNames.host.classList.toggle('off', !!S.black);
+}
 function renderLiveInfo() {
   const l = S.live;
   const lab = $('#liveLabel');
@@ -2052,9 +2203,10 @@ function renderLiveInfo() {
 const streamPv = new StreamView($('#streamPreview'), { still: true });
 /** The stream preview is only drawn while its tab is open, so no hidden copy plays videos or moving backgrounds. */
 function updateStreamPv() {
+  updateLivePvNames();
   if (S.pv !== 'stream' || !lastState) return;
   streamPv.setStill(!S.settings.previewMotion);
-  streamPv.update({ state: lastState, settings: S.settings, strap: S.strap });
+  streamPv.update({ state: lastState, settings: S.settings, strap: streamCfg().strapOn !== 'projector' ? S.strap : null });
 }
 const STREAM_WHAT = { lower: 'lower third', side: 'side by side', pip: 'corner', full: 'full screen', off: 'nothing' };
 function renderStreamRow() {
@@ -2158,8 +2310,10 @@ function modal({ title, body, footer, size = '', flush = false, onClose }) {
   if (typeof body === 'string') $('.body', m).innerHTML = body;
   else $('.body', m).appendChild(body);
   const foot = $('footer', m);
-  if (footer && footer.length) footer.forEach((f) => foot.appendChild(f));
-  else foot.remove();
+  if (footer && footer.length) {
+    footer.forEach((f) => foot.appendChild(f));
+    orderFooter(foot);
+  } else foot.remove();
   const close = () => {
     if (!back.isConnected) return;
     closePop();
@@ -2169,7 +2323,9 @@ function modal({ title, body, footer, size = '', flush = false, onClose }) {
   };
   modalCloser = close;
   $('[data-close]', m).onclick = close;
-  back.onmousedown = (e) => e.target === back && close();
+  back.onmousedown = (e) => {
+    if (e.target === back) close(); // a block body: returning false here would cancel every press inside the dialog
+  };
   hydrateIcons(m);
   return { m, close };
 }
@@ -2201,7 +2357,10 @@ function confirmDialog({ title, message, ok = 'OK', danger = false, check = '', 
     };
     const okB = btn(ok, danger ? 'danger-solid' : 'primary', () => done(true));
     $('footer', back).append(btn('Cancel', '', () => done(false)), okB);
-    back.onmousedown = (e) => e.target === back && done(false);
+    orderFooter($('footer', back));
+    back.onmousedown = (e) => {
+      if (e.target === back) done(false);
+    };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(back);
     okB.focus();
@@ -2220,7 +2379,9 @@ function prompt2(title, value, cb, okLabel = 'Save') {
   const inp = $('#pIn', body);
   inp.focus();
   inp.select();
-  inp.onkeydown = (e) => e.key === 'Enter' && ok();
+  inp.onkeydown = (e) => {
+    if (e.key === 'Enter') ok(); // a block body: returning false would swallow every other key
+  };
 }
 
 let popCleanup = null;
@@ -2680,7 +2841,11 @@ function renderMedia() {
       }
       if (!e.shiftKey) S.mediaAnchor = m.id;
       S.view.media = { item: { type: 'media', refId: m.id }, slides: [], cursor: 0, from: 'library' };
-      buildSlides(S.view.media.item).then((s) => (S.view.media.slides = s));
+      const mv = S.view.media;
+      buildSlides(mv.item).then((s) => {
+        mv.slides = s;
+        if (S.mediaSel.size === 1) cue(mv.item, 0, s);
+      });
       $$('#mediaGrid .media-card').forEach((c) => c.classList.toggle('selected', S.mediaSel.has(c.dataset.id)));
     };
     card.ondblclick = () => select({ type: 'media', refId: m.id }, 'library', { show: false }).then(() => goLive(S.view.media.item, 0));
@@ -2840,7 +3005,9 @@ function setupDrop(zone, onFiles, hl = zone) {
     e.preventDefault();
     hl.classList.add('over');
   };
-  zone.ondragleave = (e) => !zone.contains(e.relatedTarget) && hl.classList.remove('over');
+  zone.ondragleave = (e) => {
+    if (!zone.contains(e.relatedTarget)) hl.classList.remove('over');
+  };
   zone.ondrop = (e) => {
     hl.classList.remove('over');
     if (!isFiles(e)) return;
@@ -3031,7 +3198,7 @@ function openSettings(tab = settingsTab) {
   body.innerHTML = `<nav>
       <button data-t="general">${icon('sliders')}General</button>
       <button data-t="stream">${icon('stream')}Live stream (vMix)</button>
-      <button data-t="names">${icon('user')}Names on the stream</button>
+      <button data-t="names">${icon('user')}Names</button>
       <button data-t="remote">${icon('smartphone')}Phone remote</button>
       <button data-t="voice">${icon('mic')}Voice</button>
       <button data-t="bible">${icon('book')}Bible translations</button>
@@ -3056,6 +3223,7 @@ function paneGeneral(p) {
   p.innerHTML = `
     <fieldset><legend>This window</legend>
       <div class="ctl-row"><span>Look</span><div><div class="seg look-seg" id="sLook"><button data-v="dark">${icon('moon')}Dark</button><button data-v="light">${icon('sun')}Light</button><button data-v="system">${icon('computer')}Match this computer</button></div></div></div>
+      <div class="ctl-row"><span>Size</span><div><div class="seg" id="sScale"><button data-v="window">Scale with the window</button><button data-v="fixed">Always 100%</button></div><div class="muted small" style="margin-top:4px">Scaling keeps everything in view on a small laptop screen, and makes it bigger on a big one.</div></div></div>
       <label class="check-row"><input type="checkbox" id="sMotion" ${st.previewMotion ? 'checked' : ''}>Moving backgrounds also move in the previews here <span class="muted">— off saves the computer’s power; the projector and the stream always move</span></label>
     </fieldset>
     <fieldset><legend>Projection</legend>
@@ -3084,6 +3252,10 @@ function paneGeneral(p) {
   const markLook = () => $$('button', look).forEach((b) => b.classList.toggle('active', b.dataset.v === (S.settings.look || 'dark')));
   $$('button', look).forEach((b) => (b.onclick = () => (setLook(b.dataset.v), markLook())));
   markLook();
+  const scale = $('#sScale', p);
+  const markScale = () => $$('button', scale).forEach((b) => b.classList.toggle('active', b.dataset.v === (S.settings.uiScale === 'fixed' ? 'fixed' : 'window')));
+  $$('button', scale).forEach((b) => (b.onclick = () => (setSetting({ uiScale: b.dataset.v }), markScale())));
+  markScale();
   $('#sMotion', p).onchange = (e) => (setSetting({ previewMotion: e.target.checked }), pushLive());
   const tr = $('#sTr', p);
   const showTr = () => ($('#sTrV', p).textContent = +tr.value ? tr.value + ' ms' : 'cut');
@@ -3447,7 +3619,8 @@ const SHORTCUTS = [
   ['Presenting (as in Holyrics)', null],
   ['F5', 'Start presenting the selected song, verse or presentation'],
   ['Shift+F5', 'Start from the first paragraph (skips the title slide)'],
-  ['Double-click a slide', 'Present from that slide. While presenting, one click moves to a slide.'],
+  ['Click a slide or verse', 'Preview it. Nothing changes on the projector yet.'],
+  ['Double-click  Enter', 'Show the slide or verse on the projector'],
   ['→  Space  PageDown', 'Next slide — in the Bible, the next verse, then the next chapter'],
   ['←  PageUp', 'Previous slide / verse'],
   ['F8', 'Show the wallpaper'],
@@ -3466,7 +3639,7 @@ const SHORTCUTS = [
   ['B', 'Change the Bible version'],
   ['Shift / Ctrl + click', 'Select several verses'],
   [`${MODK}Enter`, 'Add the selected verses to the playlist'],
-  ['↑ ↓  Enter', 'Move between verses, project the highlighted one'],
+  ['↑ ↓  Enter', 'Preview the next or previous verse, then show it'],
   ['Playlist', null],
   ['↑ ↓  Enter', 'Pick a playlist item, present it'],
   [`${MODK}Z  /  ${isMac ? '⌘Shift+Z' : 'Ctrl+Y'}`, 'Undo / redo playlist changes'],
@@ -3486,7 +3659,7 @@ const SHORTCUTS = [
 const keysTable = () =>
   `<table class="keys-table">${SHORTCUTS.map(([k, d]) => (d ? `<tr><td>${k.split(/\s{2,}/).map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')}</td><td>${esc(d)}</td></tr>` : `<tr><th colspan="2">${esc(k)}</th></tr>`)).join('')}</table>`;
 function paneKeys(p) {
-  p.innerHTML = `<p class="lead">The function keys work like Holyrics. They also appear in the Presentation menu.</p>${keysTable()}`;
+  p.innerHTML = `<p class="lead">The function keys work like Holyrics. They also appear in the Presentation menu.${isMac ? ' On a MacBook, hold <kbd>fn</kbd> with F5 to F10, or turn on “Use F1, F2, etc. keys as standard function keys” in System Settings → Keyboard.' : ''}</p>${keysTable()}`;
 }
 function openShortcuts() {
   modal({ title: 'Keyboard shortcuts', body: `<p class="lead" style="margin-top:0;color:var(--text-2)">The function keys work like Holyrics. They also appear in the Presentation menu.</p>${keysTable()}`, size: '' });
@@ -3499,7 +3672,7 @@ const UPDATE_TEXT = {
   none: () => `You have the newest version (${S.update.current}).`,
   available: () => `Sanctum ${S.update.latest} is available. You have ${S.update.current}.`,
   downloading: () => `Downloading Sanctum ${S.update.latest}… ${S.update.progress || 0}%`,
-  ready: () => `Sanctum ${S.update.latest} is ready. It installs when you close Sanctum, or now if you restart.`,
+  ready: () => (S.update.manual ? `Sanctum ${S.update.latest} is downloaded. Open it, then drag Sanctum into Applications.` : `Sanctum ${S.update.latest} is ready. It installs when you close Sanctum, or now if you restart.`),
   error: () => 'Could not check for updates. ' + (S.update.error || ''),
 };
 function renderUpdatePill() {
@@ -3516,7 +3689,7 @@ api.updates.onState((st) => {
   S.update = st;
   renderUpdatePill();
   if (st.status === 'available' && was.latest !== st.latest) toast(`Sanctum ${st.latest} is available — Settings → Updates`);
-  if (st.status === 'ready' && was.status !== 'ready') toast(`Sanctum ${st.latest} will install when you close Sanctum`);
+  if (st.status === 'ready' && was.status !== 'ready') toast(st.manual ? `Sanctum ${st.latest} is downloaded — Settings → Updates` : `Sanctum ${st.latest} will install when you close Sanctum`);
   if ($('#uStatus')) settingsRefresh?.();
 });
 api.updates.get().then((st) => ((S.update = st), renderUpdatePill()));
@@ -3524,13 +3697,19 @@ $('#btnUpdate').onclick = () => openSettings('updates');
 function paneUpdates(p) {
   const draw = () => {
     const u = S.update;
-    const win = !!u.canInstall;
+    const can = !!u.canInstall; // this copy downloads (and on its own, installs) the new version
+    const auto = can && !u.manual;
     const go =
       u.status === 'available'
-        ? `<button class="btn primary" id="uGo">${icon('download')}${win ? 'Download — installs when you close Sanctum' : 'Open the download page'}</button>`
+        ? `<button class="btn primary" id="uGo">${icon('download')}${auto ? 'Download — installs when you close Sanctum' : can ? 'Download the new version' : 'Open the download page'}</button>`
         : u.status === 'ready'
-          ? `<button class="btn primary" id="uNow">${icon('redo')}Restart and install now</button>`
+          ? `<button class="btn primary" id="uNow">${icon(auto ? 'redo' : 'folder')}${auto ? 'Restart and install now' : 'Open the installer'}</button>`
           : '';
+    const how = auto
+      ? 'a downloaded update goes in when you close Sanctum.'
+      : can
+        ? 'Sanctum downloads the new version, then you drag it into Applications. (This copy is not in a folder it can update itself; in Applications it can.)'
+        : 'on this computer you download the new version yourself and install it over the old one.';
     p.innerHTML = `
       <fieldset><legend>Sanctum ${esc(u.current || '')}</legend>
         <div class="upd-status ${esc(u.status)}" id="uStatus"><span class="dot"></span>${esc(UPDATE_TEXT[u.status]?.() || '')}</div>
@@ -3538,11 +3717,11 @@ function paneUpdates(p) {
         <div class="row-btns"><button class="btn" id="uCheck" ${u.status === 'checking' || u.status === 'downloading' ? 'disabled' : ''}>${icon('search')}Check now</button>${go}</div>
         ${u.notes && ['available', 'downloading', 'ready'].includes(u.status) ? `<div class="upd-notes"><b>What's new in ${esc(u.latest)}</b>\n${esc(u.notes)}</div>` : ''}
         <label class="check-row" style="margin-top:12px"><input type="checkbox" id="uAuto" ${S.settings.updateCheck !== false ? 'checked' : ''}>Look for a new version when Sanctum starts</label>
-        <p class="small muted" style="margin:6px 0 0">Nothing installs or restarts during a service: ${win ? 'a downloaded update goes in when you close Sanctum.' : 'on this computer you download the new version yourself and install it over the old one. Your library stays.'} Every version is at <button class="link" id="uPage">github.com/NathanGJR/sanctum/releases</button>.</p>
+        <p class="small muted" style="margin:6px 0 0">Nothing installs or restarts during a service: ${how} Your library stays. Every version is at <button class="link" id="uPage">github.com/NathanGJR/sanctum/releases</button>.</p>
       </fieldset>`;
     $('#uCheck', p).onclick = () => api.updates.check();
     $('#uGo', p) && ($('#uGo', p).onclick = () => api.updates.download());
-    $('#uNow', p) && ($('#uNow', p).onclick = async () => (await confirmDialog({ title: 'Restart Sanctum now?', message: 'Sanctum closes, installs the new version and opens again. The projector goes dark for a few seconds.', ok: 'Restart and install' })) && api.updates.install());
+    $('#uNow', p) && ($('#uNow', p).onclick = async () => (!auto || (await confirmDialog({ title: 'Restart Sanctum now?', message: 'Sanctum closes, installs the new version and opens again. The projector goes dark for a few seconds.', ok: 'Restart and install' }))) && api.updates.install());
     $('#uPage', p).onclick = () => api.updates.page();
     $('#uAuto', p).onchange = (e) => setSetting({ updateCheck: e.target.checked });
   };
@@ -3755,6 +3934,69 @@ function searchVerses(q, { book = null, limit = 300 } = {}) {
   return exact.concat(rest).slice(0, limit);
 }
 
+/** Everything matching what was typed: a verse reference, the playlist, songs (title, then lyrics), photos and
+ *  videos, presentations, and verses containing the words. Used by ⌘K and by the phone remote. */
+function searchAll(q, limit = 60) {
+  const words = queryWords(q);
+  const results = [];
+  if (!words.length) return results;
+  const bible = bibleNow();
+  const ref = bible && /\d/.test(q) ? parseRef(q, bible) : null;
+  if (ref && Books.resolve(ref, bible).length)
+    results.push({ kind: 'Scripture', label: `${prettyRef(q)} (${S.trans.toUpperCase()})`, item: { type: 'bible', ref: q.replace(/(\d)\s+(\d)/, '$1:$2') } });
+  activeService().items.forEach((it) => hasAll(normTxt(itemTitle(it)), words) && results.push({ kind: 'In playlist', label: itemTitle(it), item: it, inService: true }));
+  const titled = [];
+  const lyric = [];
+  S.lib.songs.forEach((song) => {
+    const ix = songIndex(song);
+    const item = { type: 'song', refId: song.id };
+    if (hasAll(ix.title + ' ' + ix.author, words)) titled.push({ kind: 'Song', label: song.title, sub: esc(song.author || firstLyric(song.lyrics)), item });
+    else if (hasAll(ix.all, words)) {
+      const hit = ix.lines.find((l) => hasAll(l.n, words)) || ix.lines.find((l) => hasAll(l.n, words.slice(0, 1)));
+      lyric.push({ kind: 'Lyrics', label: song.title, sub: hit ? markWords(hit.raw, words) : '', line: hit?.raw, item });
+    }
+  });
+  results.push(...titled, ...lyric);
+  S.lib.media.forEach((m) => hasAll(normTxt(m.name), words) && results.push({ kind: m.type === 'video' ? 'Video' : 'Photo', label: m.name, item: { type: 'media', refId: m.id } }));
+  S.lib.presentations.forEach((p) => hasAll(normTxt(p.name), words) && results.push({ kind: 'Presentation', label: p.name, item: { type: 'presentation', refId: p.id } }));
+  if (bible && normTxt(q).length >= 3 && !(ref && words.length <= 3 && /\d/.test(q))) {
+    searchVerses(q, { limit: 12 }).forEach((r) =>
+      results.push({ kind: 'Verse', label: `${r.book} ${r.c}:${r.v}`, sub: markWords(r.raw, words), verse: r, item: { type: 'bible' } })
+    );
+  }
+  return results.slice(0, limit);
+}
+/** Show a search result now (or only add it to the playlist). */
+async function openResult(r, addOnly) {
+  if (!r) return;
+  if (r.verse) {
+    const ref = `${Books.bookName(r.verse.b)} ${r.verse.c}:${r.verse.v}`;
+    if (addOnly) return (S.bibleItem = addToService({ type: 'bible', ref }));
+    navBibleTo(ref);
+    setMode('bible');
+    return projectVerse(r.verse.v);
+  }
+  if (addOnly) {
+    const added = r.inService ? r.item : addToService(r.item);
+    return select(added, 'service');
+  }
+  if (r.item.type === 'bible') {
+    navBibleTo(r.item.ref);
+    setMode('bible');
+    return projectVerse(BV.cursor);
+  }
+  await select(r.item, r.inService ? 'service' : 'library');
+  const v = curView();
+  const item = r.inService ? r.item : v?.item || r.item;
+  let idx = null;
+  if (r.line && v?.item === item) {
+    // straight to the slide with that line
+    const i = v.slides.findIndex((sl) => !sl.title && String(sl.content?.text || '').split('\n').some((l) => l.trim() === r.line));
+    if (i >= 0) idx = i;
+  }
+  await goLive(item, idx ?? (item.type === 'song' ? 0 : null));
+}
+
 function openPalette(initial = '') {
   closePop();
   const root = $('#paletteRoot');
@@ -3764,74 +4006,24 @@ function openPalette(initial = '') {
   let results = [];
   let sel = 0;
   const close = () => (root.innerHTML = '');
-  $('#paletteBack').onmousedown = (e) => e.target.id === 'paletteBack' && close();
-  const run = async (r, addOnly) => {
+  $('#paletteBack').onmousedown = (e) => {
+    if (e.target.id === 'paletteBack') close();
+  };
+  const run = (r, addOnly) => {
     close();
-    if (!r) return;
-    if (r.verse) {
-      const ref = `${Books.bookName(r.verse.b)} ${r.verse.c}:${r.verse.v}`;
-      if (addOnly) return (S.bibleItem = addToService({ type: 'bible', ref }));
-      navBibleTo(ref);
-      setMode('bible');
-      return projectVerse(r.verse.v);
-    }
-    if (addOnly) {
-      const added = r.inService ? r.item : addToService(r.item);
-      return select(added, 'service');
-    }
-    if (r.item.type === 'bible') {
-      navBibleTo(r.item.ref);
-      setMode('bible');
-      return projectVerse(BV.cursor);
-    }
-    await select(r.item, r.inService ? 'service' : 'library');
-    const v = curView();
-    const item = r.inService ? r.item : v?.item || r.item;
-    let idx = null;
-    if (r.line && v?.item === item) {
-      // straight to the slide with that line
-      const i = v.slides.findIndex((sl) => !sl.title && String(sl.content?.text || '').split('\n').some((l) => l.trim() === r.line));
-      if (i >= 0) idx = i;
-    }
-    await goLive(item, idx ?? (item.type === 'song' ? 0 : null));
+    if (r?.online != null) return openSongFinder(r.online);
+    return openResult(r, addOnly);
   };
   const update = () => {
     const q = inp.value.trim();
-    const words = queryWords(q);
-    results = [];
-    if (words.length) {
-      const bible = bibleNow();
-      const ref = bible && /\d/.test(q) ? parseRef(q, bible) : null;
-      if (ref && Books.resolve(ref, bible).length)
-        results.push({ kind: 'Scripture', label: `${prettyRef(q)} (${S.trans.toUpperCase()})`, item: { type: 'bible', ref: q.replace(/(\d)\s+(\d)/, '$1:$2') } });
-      activeService().items.forEach((it) => hasAll(normTxt(itemTitle(it)), words) && results.push({ kind: 'In playlist', label: itemTitle(it), item: it, inService: true }));
-      const titled = [];
-      const lyric = [];
-      S.lib.songs.forEach((song) => {
-        const ix = songIndex(song);
-        const item = { type: 'song', refId: song.id };
-        if (hasAll(ix.title + ' ' + ix.author, words)) titled.push({ kind: 'Song', label: song.title, sub: esc(song.author || firstLyric(song.lyrics)), item });
-        else if (hasAll(ix.all, words)) {
-          const hit = ix.lines.find((l) => hasAll(l.n, words)) || ix.lines.find((l) => hasAll(l.n, words.slice(0, 1)));
-          lyric.push({ kind: 'Lyrics', label: song.title, sub: hit ? markWords(hit.raw, words) : '', line: hit?.raw, item });
-        }
-      });
-      results.push(...titled, ...lyric);
-      S.lib.media.forEach((m) => hasAll(normTxt(m.name), words) && results.push({ kind: m.type === 'video' ? 'Video' : 'Photo', label: m.name, item: { type: 'media', refId: m.id } }));
-      S.lib.presentations.forEach((p) => hasAll(normTxt(p.name), words) && results.push({ kind: 'Presentation', label: p.name, item: { type: 'presentation', refId: p.id } }));
-      if (bible && normTxt(q).length >= 3 && !(ref && words.length <= 3 && /\d/.test(q))) {
-        searchVerses(q, { limit: 12 }).forEach((r) =>
-          results.push({ kind: 'Verse', label: `${r.book} ${r.c}:${r.v}`, sub: markWords(r.raw, words), verse: r, item: { type: 'bible' } })
-        );
-      }
-    } else activeService().items.forEach((it) => results.push({ kind: 'In playlist', label: itemTitle(it), item: it, inService: true }));
-    results = results.slice(0, 60);
+    results = queryWords(q).length ? searchAll(q) : activeService().items.map((it) => ({ kind: 'In playlist', label: itemTitle(it), item: it, inService: true }));
+    if (queryWords(q).length && !/\d/.test(q)) results.push({ kind: 'Online', label: `Find the song “${q}” online`, online: q, item: { type: 'song' } });
     sel = Math.min(sel, Math.max(0, results.length - 1));
     $('#palList').innerHTML =
       results
         .map(
           (r, i) =>
-            `<li class="${i === sel ? 'sel' : ''}" data-i="${i}">${icon(r.verse ? 'book' : typeIconFor(r.item))}<div class="tw"><div class="t">${esc(r.label)}</div>${r.sub ? `<div class="s">${r.sub}</div>` : ''}</div><span class="k">${esc(r.kind)}</span></li>`
+            `<li class="${i === sel ? 'sel' : ''}" data-i="${i}">${icon(r.online != null ? 'globe' : r.verse ? 'book' : typeIconFor(r.item))}<div class="tw"><div class="t">${esc(r.label)}</div>${r.sub ? `<div class="s">${r.sub}</div>` : ''}</div><span class="k">${esc(r.kind)}</span></li>`
         )
         .join('') || `<li class="none">${q ? 'No matches.' : 'The playlist is empty. Type to search.'}</li>`;
     $$('#palList li[data-i]').forEach((li) => {
@@ -4117,6 +4309,7 @@ function findSong() {
 }
 // Function keys come from the menu (so they work wherever the focus is); see main.js.
 const COMMANDS = {
+  findSongOnline: () => openSongFinder(),
   start: () => startPresentation(false),
   startFirst: () => startPresentation(true),
   wallpaper: toggleWall,
@@ -4217,7 +4410,8 @@ document.addEventListener('keydown', async (e) => {
         BV.cursor = clamp(BV.cursor + d, 1, ch.length);
         BV.sel = new Set([BV.cursor]);
         BV.anchor = BV.cursor;
-        return markBible();
+        markBible();
+        return cueVerse();
       }
       const svc = activeService();
       if (!svc.items.length) return;
@@ -4229,6 +4423,7 @@ document.addEventListener('keydown', async (e) => {
     }
     case 'Enter': {
       e.preventDefault();
+      if (S.cue && modeFor(S.cue.item) === S.mode) return showCue(); // what the Preview shows
       if (S.mode === 'bible') return projectVerse(BV.sel.size > 1 ? Math.min(...BV.sel) : BV.cursor);
       const v = curView();
       if (v) goLive(v.item, v.cursor, v.slides);
@@ -4286,6 +4481,7 @@ function renderAll() {
 (async function boot() {
   document.body.classList.add(isMac ? 'mac' : api.platform === 'win32' ? 'win' : 'linux');
   hydrateIcons();
+  watchPlatform();
   $('#kbdFind').textContent = MODK + 'F';
   $('#kbdSearch').textContent = MODK + 'K';
   S.lib = await api.lib.get();
