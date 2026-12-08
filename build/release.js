@@ -40,13 +40,13 @@ const notes = m[1].trim();
 
 console.log(`Publishing Sanctum ${pkg.version} to github.com/${owner}/${repo} …`);
 
-// The tag marks exactly which code this version is.
+// The tag marks exactly which code this version is. It is not published yet (checked above), so after a
+// failed attempt and a fix it simply moves to the new commit.
 const head = run('git', ['rev-parse', 'HEAD']);
 const tagged = tryRun('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`]);
-if (tagged && tagged !== head) stop(`The tag ${tag} already points at another commit. If that version was never released, remove the tag (git tag -d ${tag}) and run this again.`);
-if (!tagged) run('git', ['tag', '-a', tag, '-m', `Sanctum ${pkg.version}`]);
+if (tagged !== head) run('git', ['tag', '-fa', tag, '-m', `Sanctum ${pkg.version}`]);
 run('git', ['push', '-u', 'origin', 'HEAD'], { stdio: 'inherit' });
-run('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
+run('git', ['push', '--force', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
 
 // A hidden draft first, so the installers all go into one release and nobody sees it half-made.
 if (found === 'true') run('gh', ['release', 'edit', tag, ...R, '--title', `Sanctum ${pkg.version}`, '--notes', notes]);
