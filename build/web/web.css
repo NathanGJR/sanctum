@@ -1,0 +1,63 @@
+/* Sanctum in a web browser: the projector inside the page, and the first-visit welcome.
+   Uses the console's own colours (operator.css), so both looks work. */
+#webProjector {
+  /* over the lower part of the slides, clear of the live controls on the right and the themes underneath */
+  position: fixed; right: 392px; bottom: 112px; z-index: 40; /* under dialogs (50), menus and search */ width: min(420px, 40vw);
+  border-radius: 12px; overflow: hidden; background: #000; resize: horizontal; min-width: 260px; max-width: 92vw;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--line-2, #333);
+}
+#webProjector .wp-head {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; cursor: grab; user-select: none;
+  background: var(--panel, #171a21); color: var(--text, #e8eaf0); font-size: 12px; touch-action: none;
+}
+#webProjector .wp-head:active { cursor: grabbing; }
+#webProjector .wp-head b { font-weight: 600; }
+#webProjector .wp-head span { flex: 1; min-width: 0; color: var(--text-3, #8a90a0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#webProjector .wp-btn {
+  height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-2, #2c313c);
+  background: var(--input, #0f1116); color: var(--text, #e8eaf0); font: inherit; cursor: pointer;
+}
+#webProjector .wp-btn:hover { background: var(--hover, #232834); }
+#webProjector .wp-btn:focus-visible { outline: 2px solid var(--focus, #4d8dff); outline-offset: 1px; }
+#webProjector .wp-body { position: relative; aspect-ratio: 16 / 9; background: #000; }
+#webProjector .wp-body:fullscreen { aspect-ratio: auto; width: 100vw; height: 100vh; }
+#webProjector iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+#webProjector .wp-exit { display: none; position: absolute; right: 14px; top: 14px; opacity: 0; transition: opacity 0.2s; }
+/* "Full screen" where the page may not take the screen: the picture fills the browser window */
+#webProjector.wp-fill { inset: 0 !important; width: auto !important; max-width: none; border-radius: 0; z-index: 95; resize: none; box-shadow: none; }
+#webProjector.wp-fill .wp-head { display: none; }
+#webProjector.wp-fill .wp-body { aspect-ratio: auto; height: 100%; }
+#webProjector.wp-fill .wp-exit { display: block; }
+#webProjector.wp-fill:hover .wp-exit, #webProjector .wp-exit:focus-visible { opacity: 0.85; }
+
+#webWelcome {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px;
+  background: rgba(6, 8, 12, 0.62); backdrop-filter: blur(6px);
+}
+#webWelcome .ww-card {
+  width: min(560px, 100%); padding: 26px 28px 22px; border-radius: 16px;
+  background: var(--panel, #171a21); color: var(--text, #e8eaf0); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+  font-size: 14.5px; line-height: 1.55;
+}
+#webWelcome h2 { margin: 0 0 8px; font-size: 22px; line-height: 1.2; color: var(--strong, #fff); }
+#webWelcome p { margin: 0 0 12px; }
+#webWelcome ol { margin: 0 0 14px; padding-left: 20px; }
+#webWelcome li { margin: 4px 0; }
+#webWelcome .ww-note { font-size: 13px; color: var(--text-2, #b5bac6); padding: 10px 12px; border-radius: 10px; background: var(--shade, rgba(255, 255, 255, 0.04)); }
+#webWelcome .ww-btns { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 16px; }
+#webWelcome .ww-link { color: var(--link, #82b1ff); font-weight: 500; text-decoration: none; }
+#webWelcome .ww-link:hover { text-decoration: underline; }
+#webWelcome .ww-go {
+  height: 38px; padding: 0 22px; border: 1px solid #4e8ef7; border-radius: 9px; color: #fff;
+  background: linear-gradient(180deg, #4b8bf5 0%, #3471dc 100%); font: inherit; font-weight: 600; cursor: pointer; /* the console's main button */
+}
+#webWelcome .ww-go:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* "This needs the app" at the top of a settings page */
+.settings .web-note {
+  margin: 0 0 14px; padding: 10px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.5;
+  background: var(--sel-soft, rgba(77, 141, 255, 0.12)); color: var(--text, #e8eaf0); border: 1px solid var(--sel-line, #2f6fe4);
+}
+
+/* a chapter that isn't in the browser preview's Bible */
+.chap-grid button.web-missing { opacity: 0.32; }

@@ -232,6 +232,20 @@ app.whenReady().then(async () => {
     await wait(1200);
     let f = await liveFooter();
     check('typing "jn 3 16" + Enter projects John 3:16', f === 'John 3:16 (KJV)', f);
+    // Real keys, with no pause before Enter: only the typed verse goes up (not the Preview's older one), and
+    // Escape leaves the reference box without clearing the screen.
+    await key('j');
+    await js(`$('#bRef').value='rom 8 28'; $('#bRef').dispatchEvent(new Event('input'))`);
+    await key('Return');
+    await wait(900);
+    f = await liveFooter();
+    check('Enter straight after typing shows that verse', f === 'Romans 8:28 (KJV)', f);
+    await key('j');
+    await key('Escape');
+    f = await liveFooter();
+    check('…and Escape in the box leaves the screen alone', f === 'Romans 8:28 (KJV)', f);
+    await js(`navBibleTo('jn 3 16'); projectVerse(16)`);
+    await wait(900);
     await key('Right');
     await wait(700);
     f = await liveFooter();

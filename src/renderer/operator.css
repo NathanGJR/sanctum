@@ -270,7 +270,8 @@ input[type='color']::-webkit-color-swatch { border: none; border-radius: 3px; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .lib-pane { width: 272px; flex: none; }
 .empty { padding: 30px 18px; color: var(--text-3); text-align: center; line-height: 1.55; animation: fade-in 0.3s ease; }
-.empty b { display: block; color: var(--text-2); margin-bottom: 4px; font-weight: 600; font-size: 13px; }
+.empty b { color: var(--text-2); font-weight: 600; }
+.empty > b:first-child { display: block; margin-bottom: 4px; font-size: 13px; } /* the heading; a bold word in the sentence stays in it */
 .empty .row { display: flex; gap: 6px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
 @keyframes fade-in { from { opacity: 0; } }
 

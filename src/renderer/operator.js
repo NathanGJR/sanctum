@@ -203,10 +203,8 @@ const songById = (id) => S.lib.songs.find((s) => s.id === id);
 const mediaById = (id) => S.lib.media.find((m) => m.id === id);
 const presById = (id) => S.lib.presentations.find((p) => p.id === id);
 const stripId = ({ id, ...rest }) => rest;
-const isTyping = () => {
-  const ae = document.activeElement;
-  return /^(INPUT|TEXTAREA|SELECT)$/.test(ae?.tagName) && !/^(range|checkbox|color|radio)$/.test(ae.type);
-};
+const isTextBox = (el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName) && !/^(range|checkbox|color|radio)$/.test(el.type);
+const isTyping = () => isTextBox(document.activeElement);
 
 async function getBible(abbr) {
   if (!abbr) return null;
@@ -4373,7 +4371,9 @@ document.addEventListener('keydown', async (e) => {
     if (e.key === 'Escape') ae?.tagName === 'TEXTAREA' ? ae.blur() : closeModal();
     return;
   }
-  const typing = isTyping();
+  // A key pressed in a box belongs to it, even if the box has just let go of the focus (Enter in the reference box
+  // shows the verse itself; the console's Enter would also show the Preview, an older verse).
+  const typing = isTyping() || isTextBox(e.target);
   if (ae?.tagName === 'BUTTON' || (ae?.tagName === 'INPUT' && !typing)) ae.blur(); // shortcuts never re-press a clicked button
   if (typing) {
     if (e.key === 'Escape') ae.blur();

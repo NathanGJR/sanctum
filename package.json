@@ -9,6 +9,7 @@
     "dist:win": "electron-builder --win",
     "dist": "electron-builder --mac --win",
     "smoke": "electron test/smoke.js",
+    "web": "node build/web.js",
     "perf": "electron test/perf.js",
     "icon": "electron build/make-icon.js",
     "release": "node build/release.js"
