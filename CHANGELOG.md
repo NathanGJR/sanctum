@@ -2,6 +2,14 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.3
+
+- **Change the stream's layout without opening Settings:** the new **Layout** line under Stream (below the projection preview) shows what the stream is doing. Click it to pick lower third, corner, side by side, full screen or hide for scripture, lyrics, photos and slides, and which side the words go on. It reaches the stream straight away.
+- **Stage display:** phones, tablets and laptops on the church Wi-Fi scan a QR code (Settings → Stage display) to see the words on screen now and next, the clock, and messages from the booth. No PIN, and nothing on them can change the projector.
+- **Hub:** pastors, worship leaders and presenters send lyrics, slides, flyers and videos from a web page with the church's code. **Hub** in the toolbar brings them into Songs, Slides or Media, saves them to a folder, or deletes them. Settings → Hub connects it.
+- **The Windows uninstaller asks first:** a last page says what will be removed and whether your library is kept, and nothing goes until you click Uninstall. Deleting the library asks once more.
+- Fixes: Return in the reference box shows the verse you typed, and Esc there no longer clears the screen.
+
 ## 1.0.2
 
 - **Preview first:** a click on a slide, a verse or a search result only shows it in the new Preview strip. Double-click, Enter or **Show** puts it on the projector and the stream.
