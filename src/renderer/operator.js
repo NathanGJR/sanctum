@@ -2176,15 +2176,18 @@ function modal({ title, body, footer, size = '', flush = false, onClose }) {
 const modalOpen = () => !!$('#modalBack');
 const closeModal = () => modalCloser && modalCloser();
 
-function confirmDialog({ title, message, ok = 'OK', danger = false }) {
+/** Resolves true / false, or with `check` (a checkbox label) false / { checked }. enterOk: false makes Enter do
+ *  nothing, for things that are hard to undo. */
+function confirmDialog({ title, message, ok = 'OK', danger = false, check = '', enterOk = true }) {
   return new Promise((resolve) => {
     const back = document.createElement('div');
     back.className = 'confirm-back';
-    back.innerHTML = `<div class="modal narrow"><header><h2>${esc(title)}</h2></header><div class="body"><p class="confirm-msg">${esc(message)}</p></div><footer></footer></div>`;
+    back.innerHTML = `<div class="modal narrow"><header><h2>${esc(title)}</h2></header><div class="body"><p class="confirm-msg">${esc(message)}</p>${check ? `<label class="check-row confirm-check"><input type="checkbox" id="confirmCheck">${esc(check)}</label>` : ''}</div><footer></footer></div>`;
     const done = (v) => {
+      const checked = !!$('#confirmCheck', back)?.checked;
       back.remove();
       document.removeEventListener('keydown', onKey, true);
-      resolve(v);
+      resolve(v && check ? { checked } : v);
     };
     const onKey = (e) => {
       e.stopImmediatePropagation();
@@ -2193,7 +2196,7 @@ function confirmDialog({ title, message, ok = 'OK', danger = false }) {
         done(false);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        done(true);
+        if (enterOk) done(true);
       }
     };
     const okB = btn(ok, danger ? 'danger-solid' : 'primary', () => done(true));
@@ -3560,6 +3563,11 @@ function paneData(p) {
     </fieldset>
     <fieldset><legend>Writing lyrics</legend>
       <ul class="tips"><li>Start each part with a header: <code>[Verse 1]</code>, <code>[Chorus]</code>, <code>[Bridge]</code>.</li><li>A blank line starts a new slide.</li><li>An order like <code>V1 C V2 C B C</code> repeats parts without typing them again.</li></ul>
+    </fieldset>
+    <fieldset><legend>Remove Sanctum from this computer</legend>
+      <p class="lead" id="unText">Checking…</p>
+      <div class="row-btns"><button class="btn danger" id="btnUninstall" disabled>${icon('trash')}Uninstall Sanctum…</button></div>
+      <p class="small muted hidden" id="unMsg" style="margin:8px 0 0"></p>
     </fieldset>`;
   $('#btnExport', p).onclick = async () => (await api.backup.export()) && toast('Backup saved');
   const msg = $('#bkMsg', p);
@@ -3587,10 +3595,38 @@ function paneData(p) {
     else msg.textContent = 'Restored. Sanctum is restarting…';
   };
   $('#btnReveal', p).onclick = () => api.revealData();
+  bindUninstall(p);
   api.pres.converters().then((c) => {
     const el = $('#convList', p);
     if (el) el.textContent = c.length ? c.join(', ') : 'none';
   });
+}
+
+// Windows has a real uninstaller, which asks about the library itself. A Mac has none, so Sanctum moves
+// itself (and the library, if asked) to the Trash. A copy that is not installed can't remove itself.
+const UNINSTALL_TEXT = {
+  uninstaller: 'Closes Sanctum and opens its uninstaller. The uninstaller asks whether to delete your library as well; it is kept unless you tick that box.',
+  trash: 'Closes Sanctum and moves it to the Trash. Your library stays unless you choose to delete it too, so it is all still there if you install Sanctum again.',
+  none: 'Only an installed copy of Sanctum can remove itself. This one is running straight from its code.',
+};
+async function bindUninstall(p) {
+  const info = await api.uninstall.info();
+  const b = $('#btnUninstall', p);
+  const msg = $('#unMsg', p);
+  if (!b) return;
+  $('#unText', p).textContent = UNINSTALL_TEXT[info.how || 'none'];
+  b.disabled = !info.can;
+  b.onclick = async () => {
+    let removeLibrary = false;
+    if (info.how === 'trash') {
+      const r = await confirmDialog({ title: 'Uninstall Sanctum?', message: 'Sanctum closes and moves to the Trash. Anything in the Trash can be put back until it is emptied. To keep a copy of the library somewhere else, save a full backup first.', check: 'Also delete my library: songs, playlists, themes, photos, videos, slides, Bibles, names and settings', ok: 'Move to the Trash', danger: true, enterOk: false });
+      if (!r) return;
+      removeLibrary = r.checked;
+    } else if (!(await confirmDialog({ title: 'Uninstall Sanctum?', message: 'Sanctum closes and its uninstaller opens. It asks whether to delete your library as well.', ok: 'Close and uninstall', danger: true, enterOk: false }))) return;
+    const r = await api.uninstall.run({ removeLibrary });
+    msg.classList.remove('hidden');
+    msg.textContent = r.error || 'Closing Sanctum…';
+  };
 }
 
 /** After lyrics are re-split, find the slide that now holds the line that was on screen. */

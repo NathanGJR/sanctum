@@ -800,6 +800,32 @@ app.whenReady().then(async () => {
     await shot(op, '58-settings-updates');
     await js(`closeModal()`);
 
+    // ---- Removing Sanctum from this computer
+    await js(`openSettings('data')`);
+    await wait(700);
+    f = await js(`$('#btnUninstall').disabled + ' | ' + $('#unText').textContent`);
+    check('a copy that is not installed can’t uninstall itself, and says so', /^true \| Only an installed copy/.test(f), f);
+    await js(`$('#btnUninstall').scrollIntoView()`);
+    await wait(200);
+    await shot(op, '59-settings-uninstall');
+    await js(`closeModal()`);
+    const fakeApp = path.join(TMP, 'Sanctum.app');
+    fs.mkdirSync(fakeApp);
+    const plans = await js(`Promise.all([false, true].map((removeLibrary) => api.uninstall.run({ dryRun: true, removeLibrary, testBundle: ${JSON.stringify(fakeApp)} })))`);
+    f = plans.map((r) => r.how + ': ' + (r.trash || []).map((x) => (x === fakeApp ? 'app' : x === TMP ? 'library' : x)).join(' + ')).join(' | ');
+    check('on a Mac, uninstalling moves the app to the Trash, and the library only when asked', f === 'trash: app | trash: app + library', f);
+    f = await js(`(async () => {
+      const p = confirmDialog({ title: 'Uninstall Sanctum?', message: 'm', check: 'Also delete my library', ok: 'Move to the Trash', danger: true, enterOk: false });
+      await new Promise((r) => setTimeout(r, 60));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const open = !!$('.confirm-back');
+      $('#confirmCheck').click();
+      $$('.confirm-back footer .btn')[1].click();
+      return open + ' | ' + JSON.stringify(await p);
+    })()`);
+    check('the uninstall question has its own tick box, and Enter alone doesn’t confirm it', f === 'true | {"checked":true}', f);
+
     // ---- Moving to another computer: a full backup, and restoring it (last: the app would restart here)
     const usb = path.join(TMP, 'usb');
     fs.mkdirSync(usb);

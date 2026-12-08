@@ -46,6 +46,14 @@ Sanctum looks for a new version on GitHub a little after it starts, and every si
 - The library stays through every update. It lives in the user's data folder, not with the app. A full backup before a big update never hurts.
 - Settings → Updates can turn off the automatic look; *Check now* still works.
 
+## Uninstalling
+
+The library (songs, playlists, themes, photos, videos, slides, Bibles, names and settings) is kept unless you choose to delete it. Then it's all still there if Sanctum is installed again. Backups saved elsewhere, such as on a USB stick, are never touched.
+
+- **Windows:** Settings → Apps → Sanctum → **Uninstall**, or in Sanctum: Settings → Backup & help → **Uninstall Sanctum…**. After the welcome page, the uninstaller asks about the library with a box, *Also delete my Sanctum library from this computer*, which starts unticked. Updates never show this page and never touch the library.
+- **Mac:** Settings → Backup & help → **Uninstall Sanctum…** closes Sanctum and moves it to the Trash. Tick *Also delete my library* to move the library there too. Both can be put back from the Trash until it's emptied. Dragging Sanctum from Applications to the Trash also works, and keeps the library.
+- To delete a library by hand: `%APPDATA%\Sanctum` on Windows, `~/Library/Application Support/Sanctum` on a Mac.
+
 ## Making a new version
 
 On this Mac, with the GitHub CLI signed in (`gh auth status`):
@@ -190,7 +198,7 @@ Settings → Backup & help → *Open the data folder* opens it. *Save a full bac
 
 ## Test
 
-`npm run smoke` launches the app with a throwaway library and runs 93 checks, including:
+`npm run smoke` launches the app with a throwaway library and runs 96 checks, including:
 
 - verse-by-verse and chapter-to-chapter navigation, clicking a verse, and B to change version
 - every F-key
@@ -210,6 +218,7 @@ Settings → Backup & help → *Open the data folder* opens it. *Save a full bac
 - small pictures for media, still previews in the console, moving backgrounds pausing behind black, and the stream preview only while open
 - the name caption's design, and the light look
 - finding a new version (from a stand-in GitHub), the toolbar's Update button and Settings → Updates
+- uninstalling: greyed out in a copy that isn't installed, the Trash plan on a Mac (the library only when ticked), and the tick box in the question
 - a full backup and restoring it (and refusing a folder that isn't a backup)
 
 `npm run perf` prints the CPU and memory use for each moment of a typical service. `npm run icon` redraws the app icon from `build/make-icon.js`.

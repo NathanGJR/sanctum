@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('api', {
   songs: { importText: invoke('songs:importText'), pickFiles: invoke('songs:pickFiles'), readPaths: invoke('songs:readPaths'), holyrics: invoke('holyrics:songs') },
   backup: { export: invoke('backup:export'), full: invoke('backup:full'), restore: invoke('backup:restore') },
   look: invoke('look:set'),
+  uninstall: { info: invoke('app:uninstallInfo'), run: invoke('app:uninstall') },
   updates: { get: invoke('update:get'), check: invoke('update:check'), download: invoke('update:download'), install: invoke('update:install'), page: invoke('update:page'), onState: on('update:state') },
   stream: { status: invoke('stream:status'), onStatus: on('stream:status'), testVmix: invoke('vmix:test'), onVmix: on('vmix:status'), strap: invoke('strap:set') },
   remote: { state: (info) => ipcRenderer.send('remote:state', info), onCmd: on('remote:cmd'), newPin: invoke('remote:newPin'), qr: invoke('remote:qr') },

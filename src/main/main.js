@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, screen, protocol, net, Menu, shell,
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+const { spawn } = require('child_process');
 const store = require('./store');
 const bible = require('./bible');
 const slides = require('./slides');
@@ -316,6 +317,56 @@ ipcMain.handle('settings:save', async (_e, s) => {
 });
 ipcMain.on('remote:state', (_e, info) => stream.remoteState(info));
 ipcMain.handle('remote:newPin', () => newPin());
+// Removing Sanctum from this computer. Windows has a real uninstaller (build/installer.nsh), which asks about
+// the library itself. A Mac has none, so the app, and the library if asked, go to the Trash, where they can be
+// put back from. Only an installed copy can do this. (testBundle: the smoke test's stand-in for a Mac app.)
+function uninstallPlan(removeLibrary, testBundle) {
+  const exe = app.getPath('exe');
+  if (process.platform === 'win32') {
+    const run = path.join(path.dirname(exe), 'Uninstall Sanctum.exe');
+    return app.isPackaged && fs.existsSync(run) ? { how: 'uninstaller', run } : null;
+  }
+  if (process.platform !== 'darwin') return null;
+  const test = !!(process.env.SANCTUM_SMOKE && testBundle);
+  const bundle = test ? testBundle : path.resolve(exe, '..', '..', '..');
+  if (!(app.isPackaged || test) || !bundle.endsWith('.app')) return null;
+  return { how: 'trash', trash: removeLibrary ? [bundle, app.getPath('userData')] : [bundle] };
+}
+ipcMain.handle('app:uninstallInfo', (_e, testBundle) => {
+  const plan = uninstallPlan(false, testBundle);
+  return { can: !!plan, how: plan ? plan.how : null };
+});
+ipcMain.handle('app:uninstall', async (_e, { removeLibrary = false, dryRun = false, testBundle } = {}) => {
+  const plan = uninstallPlan(!!removeLibrary, testBundle);
+  if (!plan) return { error: 'Only an installed copy of Sanctum can remove itself.' };
+  if (dryRun) return { ok: true, ...plan };
+  if (plan.how === 'uninstaller') {
+    spawn(plan.run, [], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 400);
+    return { ok: true, ...plan };
+  }
+  // Mac: let go of open files, then the app first. If macOS won't allow that, nothing else is touched.
+  if (outputWin) outputWin.close();
+  stream.stop();
+  await session.defaultSession.flushStorageData();
+  store.freeze();
+  try {
+    await shell.trashItem(plan.trash[0]);
+  } catch (e) {
+    store.freeze(false);
+    return { error: `Sanctum could not move itself to the Trash (${e.message || e}). Drag it from Applications to the Trash instead.` };
+  }
+  for (const p of plan.trash.slice(1)) {
+    try {
+      await shell.trashItem(p);
+    } catch (e) {
+      dialog.showMessageBoxSync({ type: 'warning', message: 'Sanctum is in the Trash, but its library could not be moved there.', detail: `To delete the library yourself, drag this folder to the Trash:\n${p}\n\n(${e.message || e})` });
+    }
+  }
+  setTimeout(() => app.exit(0), 200);
+  return { ok: true, ...plan };
+});
+
 ipcMain.handle('update:get', () => updates.getState());
 ipcMain.handle('update:check', () => updates.check(false));
 ipcMain.handle('update:download', () => updates.download());
