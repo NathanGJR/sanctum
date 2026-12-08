@@ -1,0 +1,189 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sanctum</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="operator.css">
+</head>
+<body>
+<header id="toolbar">
+  <div class="brand" title="Sanctum"><span class="mark">S</span><span class="nm">Sanctum</span></div>
+  <button id="btnUpdate" class="tb-btn update-pill hidden" title="A new version of Sanctum"><i data-icon="download"></i><span class="lbl">Update</span></button>
+  <nav id="modeTabs">
+    <button data-mode="songs" class="active" title="Songs (Ctrl+1)"><i data-icon="music"></i>Songs</button>
+    <button data-mode="bible" title="Bible (Ctrl+2)"><i data-icon="book"></i>Bible</button>
+    <button data-mode="media" title="Photos & videos (Ctrl+3)"><i data-icon="image"></i>Media</button>
+    <button data-mode="pres" title="Slides: make your own, or import PowerPoint, Keynote & PDF (Ctrl+4)"><i data-icon="presentation"></i>Slides</button>
+  </nav>
+  <button id="topSearch" class="top-search" title="Search songs, lyrics and Bible verses (Ctrl+K)"><i data-icon="search"></i><span>Search songs, lyrics, verses…</span><kbd id="kbdSearch">Ctrl+K</kbd></button>
+  <div class="spacer"></div>
+  <button id="btnListen" class="tb-btn listen-btn" title="Listen for Bible verses (Ctrl+L) — say “John three sixteen”"><i data-icon="mic"></i><span class="lbl">Listen</span></button>
+  <button id="btnQuick" class="tb-btn" title="Make a slide right now (Ctrl+Shift+N)"><i data-icon="type"></i><span class="tb-txt">Quick slide</span></button>
+  <button id="btnThemes" class="tb-btn" title="Edit themes (Ctrl+T)"><i data-icon="palette"></i><span class="tb-txt">Themes</span></button>
+  <button id="btnSettings" class="tb-btn" title="Settings"><i data-icon="sliders"></i><span class="tb-txt">Settings</span></button>
+  <span class="tb-sep"></span>
+  <label class="tb-field" title="Which screen the projection goes to"><i data-icon="monitor"></i><select id="displaySel"></select></label>
+  <button id="btnOutput" class="tb-btn out-btn" title="Projector on / off (Ctrl+Shift+O)"><span class="led"></span><span class="lbl">Projector off</span></button>
+  <button id="btnStream" class="tb-btn out-btn" title="Live stream overlay for vMix / OBS"><span class="led"></span><span class="lbl">Stream off</span></button>
+</header>
+
+<div id="voiceBar" class="hidden">
+  <span class="vb-dot"></span><b id="vbState">Listening</b>
+  <span class="vb-level"><span id="vbLevel"></span></span>
+  <span class="vb-heard" id="vbHeard">Say a verse, like “John three sixteen” or “Romans chapter eight verse twenty-eight”.</span>
+  <span class="spacer"></span>
+  <button class="btn" id="vbShow" disabled title="Put the verse that was heard on screen (Enter in the Bible tab)"><i data-icon="cast"></i>Show</button>
+  <label class="chk" title="Put verses on screen as soon as they are heard"><input type="checkbox" id="vbAuto">Show straight away</label>
+  <button class="mini" id="vbStop" title="Stop listening (Ctrl+L)"><i data-icon="x"></i>Stop</button>
+</div>
+
+<div id="work">
+  <div id="modes">
+    <!-- Songs -->
+    <section class="mode active" id="mode-songs">
+      <div class="cols">
+        <div class="pane lib-pane" id="songLib">
+          <div class="pane-head"><span class="ttl">Songs</span><span class="count" id="songCount"></span><span class="spacer"></span>
+            <button class="mini" id="btnNewSong" title="New song (Ctrl+N)"><i data-icon="plus"></i>New</button>
+            <button class="mini" id="btnImportSongs" title="Import songs — from Holyrics, text files or OpenLyrics"><i data-icon="upload"></i>Import</button>
+          </div>
+          <ul class="list" id="songList"></ul>
+          <div class="pane-foot searchbox"><i data-icon="search"></i><input id="songSearch" placeholder="Search title or lyrics" spellcheck="false"><kbd class="hint" id="kbdFind">Ctrl+F</kbd></div>
+        </div>
+        <div class="pane grow item-pane" id="songView">
+          <div class="pane-head item-head" id="songHead"></div>
+          <div class="cards" id="songCards"></div>
+        </div>
+      </div>
+      <div class="theme-strip" id="songThemes"></div>
+    </section>
+
+    <!-- Bible -->
+    <section class="mode" id="mode-bible">
+      <div class="bible-bar">
+        <div class="versions" id="bVersions"></div>
+        <div class="bb-ref"><i data-icon="book"></i><input id="bRef" placeholder="Type a reference — jn 3 16" spellcheck="false"></div>
+        <label class="tb-field small">Verses per slide <select id="bPer"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+        <label class="tb-field small" title="Show a second version next to the first">Side by side <select id="bSecond"></select></label>
+        <span class="spacer"></span>
+        <button class="btn" id="bSearchBtn" title="Search words in this book (Ctrl+Shift+F)"><i data-icon="search"></i>Search</button>
+        <button class="btn" id="bAdd" title="Add the selected verses to the playlist (Ctrl+Enter)"><i data-icon="plus"></i>Add to playlist</button>
+      </div>
+      <div class="cols">
+        <div class="pane" id="bBooksPane"><div class="pane-head"><span class="ttl">Books</span></div><div class="scroll" id="bBooks"></div></div>
+        <div class="pane" id="bChapPane"><div class="pane-head"><span class="ttl" id="bChapTitle">Chapters</span></div><div class="scroll" id="bChapters"></div></div>
+        <div class="pane grow" id="bVersePane">
+          <div class="pane-head"><span class="ttl" id="bVerseTitle">Verses</span><span class="spacer"></span><span class="muted small" id="bVerseHint">Click a verse to project it · Shift/Ctrl-click to select several</span></div>
+          <div class="bsearch hidden" id="bSearch">
+            <i data-icon="search"></i><input id="bSearchIn" placeholder="Words to find" spellcheck="false">
+            <label class="chk"><input type="checkbox" id="bSearchAll">Whole Bible</label>
+            <button class="mini" id="bSearchClose" title="Close search (Esc)"><i data-icon="x"></i></button>
+          </div>
+          <div class="scroll" id="bVerses"></div>
+        </div>
+      </div>
+      <div class="theme-strip" id="bibleThemes"></div>
+    </section>
+
+    <!-- Media -->
+    <section class="mode" id="mode-media">
+      <div class="cols">
+        <div class="pane lib-pane folders-pane" id="mediaFolders">
+          <div class="pane-head"><span class="ttl">Folders</span><span class="spacer"></span>
+            <button class="mini" id="btnNewFolder" title="New folder"><i data-icon="folderPlus"></i>New</button>
+          </div>
+          <div class="scroll" id="folderTree"></div>
+          <div class="pane-foot muted small folder-tip">Drag photos and videos onto a folder to move them.</div>
+        </div>
+        <div class="pane grow" id="mediaPane">
+          <div class="pane-head">
+            <div class="crumbs" id="mediaCrumbs"></div><span class="count" id="mediaCount"></span><span class="spacer"></span>
+            <div class="searchbox inline"><i data-icon="search"></i><input id="mediaSearch" placeholder="Search" spellcheck="false"></div>
+            <button class="btn" id="btnImportMedia"><i data-icon="upload"></i>Import…</button>
+          </div>
+          <div class="scroll" id="mediaScroll">
+            <div class="media-grid" id="mediaGrid"></div>
+            <div class="drop-hint" id="mediaDrop">Drop photos and videos here to import them into this folder. Double-click one to project it; right-click for background, wallpaper and folder options.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Presentations -->
+    <section class="mode" id="mode-pres">
+      <div class="cols">
+        <div class="pane lib-pane" id="presLib">
+          <div class="pane-head"><span class="ttl">Slides</span><span class="spacer"></span><button class="mini" id="btnNewSlides" title="Make new slides"><i data-icon="plus"></i>New</button><button class="mini" id="btnImportPres" title="Import PowerPoint, Keynote or PDF"><i data-icon="upload"></i>Import</button></div>
+          <ul class="list" id="presList"></ul>
+          <div class="pane-foot drop-hint" id="presDrop">Drop a PowerPoint, Keynote or PDF file here</div>
+          <div class="pres-status" id="presHint"></div>
+        </div>
+        <div class="pane grow item-pane" id="presView">
+          <div class="pane-head item-head" id="presHead"></div>
+          <div class="cards pics" id="presCards"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside id="side">
+    <div class="pane" id="playlistPane">
+      <div class="pane-head"><span class="ttl">Playlist</span><span class="spacer"></span>
+        <select id="serviceSel" title="Choose a service"></select>
+        <button class="mini" id="btnSvcNew" title="New service"><i data-icon="plus"></i></button>
+        <button class="mini" id="btnSvcMenu" title="Rename, duplicate or delete this service"><i data-icon="more"></i></button>
+      </div>
+      <div class="scroll" id="serviceScroll"><ol id="serviceList"></ol></div>
+      <div class="pane-foot">
+        <button class="mini" id="btnAddText" title="Make a slide right now (Ctrl+Shift+N)"><i data-icon="type"></i>Quick slide</button>
+        <span class="spacer"></span>
+        <button class="mini" id="btnUndo" title="Undo (Ctrl+Z)"><i data-icon="undo"></i></button>
+        <button class="mini" id="btnRedo" title="Redo (Ctrl+Y)"><i data-icon="redo"></i></button>
+      </div>
+    </div>
+
+    <div class="pane" id="projPane">
+      <div class="pane-head"><div class="pv-tabs"><button data-pv="proj" class="active" title="What the projector shows">Projector</button><button data-pv="stream" title="What people watching online see over the camera">Stream</button></div><span class="live-label" id="liveLabel">Nothing projected</span></div>
+      <div class="pv-wrap">
+        <div id="livePreview" class="preview"></div>
+        <div id="streamPreview" class="preview stream-pv hidden"></div>
+      </div>
+      <div id="videoCtrls" class="video-ctrls hidden">
+        <button id="vidToggle" class="mini" title="Play / pause"><i data-icon="pause"></i></button>
+        <button id="vidRestart" class="mini" title="Restart"><i data-icon="rotateCcw"></i></button>
+        <input type="range" id="vidSeek" min="0" max="1000" value="0">
+        <span id="videoTime">0:00 / 0:00</span>
+      </div>
+      <div class="fkeys">
+        <button id="btnWall" title="Show the wallpaper (F8). Shift+F8 ends and shows the wallpaper."><kbd>F8</kbd>Wallpaper</button>
+        <button id="btnClear" title="Hide or show the words, keep the background (F9)"><kbd>F9</kbd>Hide text</button>
+        <button id="btnBlack" title="Black screen (F10)"><kbd>F10</kbd>Black</button>
+        <button id="btnEnd" title="End the presentation (Esc)"><kbd>Esc</kbd>End</button>
+      </div>
+      <div class="proj-info">
+        <div class="row"><span class="k">Next</span><span class="v" id="nextLabel">—</span></div>
+        <div class="row"><span class="k">Background</span><span class="v" id="liveBgName">—</span><button class="link" id="liveBgChange">Change…</button></div>
+        <div class="row" id="streamRow" title="What the live stream shows right now. Automatic follows Settings → Live stream."><span class="k">Stream</span><div class="seg small" id="streamMode"><button data-m="auto" class="active" title="Follow Settings → Live stream (Ctrl+Alt+1)">Auto</button><button data-m="full" title="Show the whole slide on the stream (Ctrl+Alt+2)">Full</button><button data-m="off" title="Hide everything on the stream (Ctrl+Alt+3)">Hide</button></div><span class="v muted" id="streamWhat"></span><button class="mini" id="btnNames" title="Show a name on the stream — the preacher or the worship leader"><i data-icon="user"></i>Names</button></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="modalRoot"></div>
+<div id="popRoot"></div>
+<div id="paletteRoot"></div>
+<div id="toast"></div>
+
+<script src="../shared/books.js"></script>
+<script src="render.js"></script>
+<script src="../shared/streamlayout.js"></script>
+<script src="streamview.js"></script>
+<script src="operator.js"></script>
+<script src="importers.js"></script>
+<script src="pptx-import.js"></script>
+<script src="slide-editor.js"></script>
+<script src="remote-link.js"></script>
+</body>
+</html>

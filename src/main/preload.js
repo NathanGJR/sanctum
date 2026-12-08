@@ -1,0 +1,52 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
+const on = (ch) => (cb) => {
+  const fn = (_e, data) => cb(data);
+  ipcRenderer.on(ch, fn);
+  return () => ipcRenderer.removeListener(ch, fn);
+};
+
+contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
+  lib: { get: invoke('lib:get'), save: invoke('lib:save') },
+  settings: { get: invoke('settings:get'), save: invoke('settings:save') },
+  live: { set: invoke('live:set'), onUpdate: on('live:update') },
+  video: {
+    control: invoke('video:control'),
+    onControl: on('video:control'),
+    reportTime: (info) => ipcRenderer.send('video:time', info),
+    onTime: on('video:time'),
+  },
+  screens: { list: invoke('screens:list'), onChanged: on('screens:changed') },
+  output: { open: invoke('output:open'), close: invoke('output:close'), isOpen: invoke('output:isOpen'), onStatus: on('output:status') },
+  media: { import: invoke('media:import'), importPaths: invoke('media:importPaths'), delete: invoke('media:delete'), saveThumb: invoke('media:saveThumb') },
+  pres: {
+    pick: invoke('pres:pick'),
+    toPdf: invoke('pres:toPdf'),
+    readFile: invoke('pres:readFile'),
+    saveSlides: invoke('pres:saveSlides'),
+    deleteDir: invoke('pres:deleteDir'),
+    converters: invoke('pres:converters'),
+    pptx: invoke('pres:pptx'),
+  },
+  bible: {
+    catalog: invoke('bible:catalog'),
+    installed: invoke('bible:installed'),
+    download: invoke('bible:download'),
+    get: invoke('bible:get'),
+    remove: invoke('bible:remove'),
+    import: invoke('bible:import'),
+    onProgress: on('bible:progress'),
+  },
+  songs: { importText: invoke('songs:importText'), pickFiles: invoke('songs:pickFiles'), readPaths: invoke('songs:readPaths'), holyrics: invoke('holyrics:songs') },
+  backup: { export: invoke('backup:export'), full: invoke('backup:full'), restore: invoke('backup:restore') },
+  look: invoke('look:set'),
+  updates: { get: invoke('update:get'), check: invoke('update:check'), download: invoke('update:download'), install: invoke('update:install'), page: invoke('update:page'), onState: on('update:state') },
+  stream: { status: invoke('stream:status'), onStatus: on('stream:status'), testVmix: invoke('vmix:test'), onVmix: on('vmix:status'), strap: invoke('strap:set') },
+  remote: { state: (info) => ipcRenderer.send('remote:state', info), onCmd: on('remote:cmd'), newPin: invoke('remote:newPin'), qr: invoke('remote:qr') },
+  voice: { status: invoke('voice:status'), download: invoke('voice:download'), askMic: invoke('voice:askMic'), onProgress: on('voice:progress') },
+  revealData: invoke('data:reveal'),
+  onCommand: on('cmd'),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+});

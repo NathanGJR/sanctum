@@ -1,0 +1,303 @@
+// Live-stream overlay for vMix (Web Browser input) and OBS (Browser Source).
+// A small web server on the church network: the stream computer opens
+//   http://<this computer>:<port>/overlay  — transparent lower thirds and a picture-in-picture corner
+//   http://<this computer>:<port>/full     — an exact copy of the projector
+//   http://<this computer>:<port>/remote  — the phone remote for preachers (needs the PIN from Settings)
+// Changes are pushed the moment they happen (Server-Sent Events), so the stream never lags the projector.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const APP_ROOT = path.join(__dirname, '..', '..');
+const PUBLIC = ['/src/renderer/', '/src/shared/', '/node_modules/@fontsource/'];
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+};
+
+let server = null;
+let port = 0;
+let lastError = '';
+let dataRoot = '';
+let payload = null; // the latest { state, settings }
+const clients = new Set();
+let onStatus = () => {};
+
+// Phone remote: its own connections, the console's summary (playlist, slides), and a PIN.
+const remotes = new Set();
+let remoteInfo = null;
+let remote = { pin: () => null, onCmd: () => {} };
+const fails = new Map(); // address → { n, until }: five wrong PINs lock that phone out for a minute
+
+function init({ root, status, remote: r }) {
+  dataRoot = root;
+  onStatus = status || onStatus;
+  if (r) remote = r;
+}
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  }
+  return out;
+}
+function status() {
+  const hosts = server ? lanAddresses() : [];
+  return {
+    running: !!server,
+    port,
+    clients: clients.size,
+    remotes: remotes.size,
+    error: lastError,
+    hosts,
+    host: hosts[0] || 'localhost',
+  };
+}
+const notify = () => onStatus(status());
+
+function inside(base, rel) {
+  const full = path.normalize(path.join(base, rel));
+  return full === base || full.startsWith(base + path.sep) ? full : null;
+}
+
+function sendFile(req, res, file, cache) {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) {
+      res.writeHead(404);
+      return res.end('not found');
+    }
+    const headers = {
+      'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': cache ? 'max-age=3600' : 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+    };
+    let start = 0;
+    let end = st.size - 1;
+    let code = 200;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      if (m[1]) {
+        start = +m[1];
+        if (m[2]) end = Math.min(+m[2], st.size - 1);
+      } else start = Math.max(0, st.size - +m[2]);
+      if (start > end || start >= st.size) {
+        res.writeHead(416, { 'Content-Range': `bytes */${st.size}` });
+        return res.end();
+      }
+      code = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+    }
+    headers['Content-Length'] = end - start + 1;
+    res.writeHead(code, headers);
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(file, { start, end }).pipe(res);
+  });
+}
+
+/** null when the PIN is right; otherwise the reason (and the caller answers 401/403/429). */
+function pinProblem(req, given) {
+  const pin = remote.pin();
+  if (!pin) return [403, 'The phone remote is switched off in Sanctum (Settings → Phone remote).'];
+  const ip = req.socket.remoteAddress || '';
+  const f = fails.get(ip);
+  if (f && f.until > Date.now()) return [429, 'Too many wrong PINs. Wait a minute and try again.'];
+  if (String(given || '').trim() === pin) {
+    fails.delete(ip);
+    return null;
+  }
+  const n = (f && f.until <= Date.now() && f.n >= 5 ? 0 : f?.n || 0) + 1;
+  fails.set(ip, { n, until: n >= 5 ? Date.now() + 60000 : 0 });
+  return [401, 'That PIN is not right. It is shown in Sanctum → Settings → Phone remote.'];
+}
+const json = (res, code, obj) => {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+};
+
+function handleRemote(req, res, p, url) {
+  if (p === '/remote' || p === '/remote/') {
+    res.writeHead(302, { Location: '/src/renderer/remote.html' });
+    return res.end();
+  }
+  if (p === '/remote/events') {
+    const bad = pinProblem(req, url.searchParams.get('pin'));
+    if (bad) return json(res, bad[0], { error: bad[1] });
+    req.socket.setNoDelay(true);
+    req.socket.setTimeout(0);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write('retry: 1500\n\n');
+    if (payload) res.write(`event: live\ndata: ${JSON.stringify(payload)}\n\n`);
+    if (remoteInfo) res.write(`event: remote\ndata: ${JSON.stringify(remoteInfo)}\n\n`);
+    remotes.add(res);
+    notify();
+    req.on('close', () => {
+      remotes.delete(res);
+      notify();
+    });
+    return;
+  }
+  if (p === '/remote/cmd' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+      if (body.length > 4096) req.destroy();
+    });
+    req.on('end', () => {
+      const bad = pinProblem(req, req.headers['x-pin']);
+      if (bad) return json(res, bad[0], { error: bad[1] });
+      let msg;
+      try {
+        msg = JSON.parse(body || '{}');
+      } catch {
+        return json(res, 400, { error: 'bad request' });
+      }
+      if (msg.cmd !== 'hello') remote.onCmd(msg);
+      json(res, 200, { ok: true });
+    });
+    return;
+  }
+  res.writeHead(404);
+  res.end('not found');
+}
+
+function handle(req, res) {
+  let url;
+  try {
+    url = new URL(req.url, 'http://x');
+  } catch {
+    res.writeHead(400);
+    return res.end();
+  }
+  const p = decodeURIComponent(url.pathname);
+  if (p === '/remote' || p.startsWith('/remote/')) return handleRemote(req, res, p, url);
+  if (p === '/' || p === '/overlay' || p === '/full') {
+    const mode = p === '/full' ? 'full' : 'overlay';
+    res.writeHead(302, { Location: `/src/renderer/stream.html?mode=${mode}${url.search ? '&' + url.search.slice(1) : ''}` });
+    return res.end();
+  }
+  if (p === '/events') {
+    req.socket.setNoDelay(true);
+    req.socket.setTimeout(0);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
+    res.write('retry: 1000\n\n');
+    if (payload) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    clients.add(res);
+    notify();
+    req.on('close', () => {
+      clients.delete(res);
+      notify();
+    });
+    return;
+  }
+  if (p.startsWith('/data/')) {
+    const rel = p.slice(6);
+    if (!/^(media|slides)\//.test(rel)) {
+      res.writeHead(403);
+      return res.end();
+    }
+    const full = inside(dataRoot, rel);
+    if (!full) {
+      res.writeHead(403);
+      return res.end();
+    }
+    return sendFile(req, res, full, true);
+  }
+  if (PUBLIC.some((pre) => p.startsWith(pre))) {
+    const full = inside(APP_ROOT, p.slice(1));
+    if (!full) {
+      res.writeHead(403);
+      return res.end();
+    }
+    return sendFile(req, res, full, false);
+  }
+  res.writeHead(404);
+  res.end('not found');
+}
+
+function start(wantPort) {
+  stop(false);
+  lastError = '';
+  return new Promise((resolve) => {
+    const s = http.createServer(handle);
+    s.keepAliveTimeout = 30000;
+    s.on('error', (e) => {
+      lastError = e.code === 'EADDRINUSE' ? `Port ${wantPort} is already in use — pick another port` : e.message;
+      server = null;
+      notify();
+      resolve(status());
+    });
+    s.listen(wantPort, '0.0.0.0', () => {
+      server = s;
+      port = wantPort;
+      notify();
+      resolve(status());
+    });
+  });
+}
+
+function stop(tell = true) {
+  if (server) {
+    for (const c of [...clients, ...remotes]) c.end();
+    clients.clear();
+    remotes.clear();
+    server.close();
+    server = null;
+  }
+  if (tell) notify();
+  return status();
+}
+
+function broadcast(next) {
+  payload = next;
+  if (clients.size) {
+    const msg = `data: ${JSON.stringify(next)}\n\n`;
+    for (const c of clients) c.write(msg);
+  }
+  if (remotes.size) {
+    const msg = `event: live\ndata: ${JSON.stringify(next)}\n\n`;
+    for (const c of remotes) c.write(msg);
+  }
+}
+/** The console's summary for phones: playlist, the live item's slides, toggles, names. */
+function remoteState(info) {
+  remoteInfo = info;
+  if (!remotes.size) return;
+  const msg = `event: remote\ndata: ${JSON.stringify(info)}\n\n`;
+  for (const c of remotes) c.write(msg);
+}
+/** The PIN changed or the remote was switched off: phones must sign in again. */
+function dropRemotes() {
+  for (const c of remotes) c.end();
+  remotes.clear();
+  notify();
+}
+function sendTime(info) {
+  if (!clients.size) return;
+  const msg = `event: time\ndata: ${JSON.stringify(info)}\n\n`;
+  for (const c of clients) c.write(msg);
+}
+// Keeps the connection alive through routers and proxies that drop idle connections.
+setInterval(() => {
+  for (const c of [...clients, ...remotes]) c.write(': ping\n\n');
+}, 15000).unref();
+
+module.exports = { init, start, stop, status, broadcast, sendTime, remoteState, dropRemotes };

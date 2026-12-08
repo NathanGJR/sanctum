@@ -1,0 +1,111 @@
+{
+  "name": "sanctum",
+  "version": "1.0.0",
+  "description": "Church presentation and worship software: lyrics, Bible, media, slides and a live-stream overlay",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist": "electron-builder --mac --win",
+    "smoke": "electron test/smoke.js",
+    "perf": "electron test/perf.js",
+    "icon": "electron build/make-icon.js",
+    "release": "node build/release.js"
+  },
+  "keywords": [],
+  "author": "Sanctum",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/lora": "^5.3.1",
+    "@fontsource/merriweather": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "electron-updater": "^6.8.11",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "vosk-browser": "^0.0.8"
+  },
+  "productName": "Sanctum",
+  "build": {
+    "appId": "app.sanctum.presenter",
+    "productName": "Sanctum",
+    "copyright": "Sanctum",
+    "artifactName": "Sanctum-${version}-${os}.${ext}",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/pdfjs-dist/legacy{,/**/*}",
+      "!node_modules/pdfjs-dist/types{,/**/*}",
+      "!node_modules/pdfjs-dist/web{,/**/*}",
+      "!node_modules/@fontsource/**/*.woff",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!node_modules/@napi-rs{,/**/*}"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Sanctum listens for Bible references you say, such as “John three sixteen”, when you turn on Listen."
+      }
+    },
+    "dmg": {
+      "title": "Sanctum ${version}"
+    },
+    "win": {
+      "icon": "build/icon-win.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sanctum",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "NathanGJR",
+        "repo": "sanctum",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NathanGJR/sanctum.git"
+  },
+  "homepage": "https://github.com/NathanGJR/sanctum"
+}

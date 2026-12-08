@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1015">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sanctum remote</title>
+<!-- The phone remote: opened on a phone or tablet at http://<Sanctum computer>:<port>/remote -->
+<script>window.SANCTUM_MEDIA_BASE = '/data/';</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="stage.css">
+<style>
+  :root { --bg: #0e1015; --panel: #171a20; --line: #262b34; --text: #eef0f4; --text-2: #aab1bd; --text-3: #737b88; --blue: #4d8dff; --live: #ef4444; --gold: #f2c16b; --ease: cubic-bezier(.2,.8,.2,1); color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(900px 400px at 50% -10%, #182239, transparent 70%), var(--bg); color: var(--text); font: 15px/1.35 'Inter', -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; border: none; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+  .hidden { display: none !important; }
+  svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* sign in */
+  #pinScreen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .logo { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(140deg, #f8d593, #df9f45); color: #3b2508; font: 800 28px/1 'Montserrat', sans-serif; box-shadow: 0 6px 30px rgba(242,193,107,.35); }
+  #pinScreen h1 { margin: 0; font-size: 22px; }
+  #pinScreen p { margin: 0; color: var(--text-2); text-align: center; max-width: 300px; }
+  .dots { display: flex; gap: 14px; margin: 6px 0; }
+  .dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--text-3); transition: background .15s, border-color .15s, transform .15s var(--ease); }
+  .dots span.on { background: var(--text); border-color: var(--text); transform: scale(1.1); }
+  .dots.shake { animation: shake .4s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+  .keys { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px; }
+  .keys button { height: 76px; border-radius: 50%; background: #1c2029; font-size: 28px; font-weight: 500; transition: background .12s, transform .1s; }
+  .keys button:active { background: #2c3240; transform: scale(.94); }
+  .keys button.ghost { background: none; font-size: 15px; color: var(--text-2); }
+  #pinMsg { min-height: 20px; color: #ff8a92; font-size: 14px; text-align: center; }
+
+  /* the remote */
+  #app { display: flex; flex-direction: column; height: 100%; padding: max(10px, env(safe-area-inset-top)) 12px 0; gap: 10px; }
+  header { display: flex; align-items: center; gap: 10px; flex: none; }
+  header .logo { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; box-shadow: none; }
+  header .t { flex: 1; min-width: 0; }
+  header .t b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .t span { display: block; font-size: 12px; color: var(--text-3); }
+  .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); }
+  .conn::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #60666f; }
+  .conn.on::before { background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .conn.off { color: #ff8a92; }
+  .conn.off::before { background: var(--live); }
+
+  .screen { position: relative; flex: none; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 10px 30px rgba(0,0,0,.5); }
+  .screen.live { box-shadow: 0 0 0 2px var(--live), 0 10px 30px rgba(239,68,68,.25); }
+  .screen #stage { position: absolute; inset: 0; }
+  .screen .badge { position: absolute; left: 8px; top: 8px; z-index: 5; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 700; letter-spacing: .08em; background: rgba(0,0,0,.6); color: #fff; }
+  .screen.live .badge { background: var(--live); }
+  .now { display: flex; align-items: baseline; gap: 8px; flex: none; min-width: 0; }
+  .now b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .now .pos { margin-left: auto; flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .next { flex: none; color: var(--text-3); font-size: 13px; margin-top: -6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .next b { color: var(--text-2); font-weight: 600; }
+
+  .nav { display: grid; grid-template-columns: 1fr 1.7fr; gap: 10px; flex: none; }
+  .nav button { height: 84px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 19px; font-weight: 700; transition: transform .1s var(--ease), filter .15s; }
+  .nav button:active { transform: scale(.96); filter: brightness(1.15); }
+  #bPrev { background: #222733; }
+  #bNext { background: linear-gradient(180deg, #4b8bf5, #3471dc); box-shadow: 0 8px 24px rgba(52,113,220,.35); }
+  .nav svg.i { width: 26px; height: 26px; stroke-width: 2.4; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: none; }
+  .tools button { height: 50px; border-radius: 12px; background: #1b1f27; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--text-2); transition: background .15s, color .15s, border-color .15s, transform .1s; }
+  .tools button:active { transform: scale(.96); }
+  .tools button.on { background: #4a1d22; border-color: var(--live); color: #fff; }
+  .tools svg.i { width: 18px; height: 18px; }
+
+  .tabs { display: flex; gap: 4px; padding: 3px; border-radius: 11px; background: #0b0d10; border: 1px solid var(--line); flex: none; }
+  .tabs button { flex: 1; height: 34px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-3); transition: background .2s, color .2s; }
+  .tabs button.active { background: #262c38; color: var(--text); }
+  .list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 0 -12px; padding: 0 12px max(14px, env(safe-area-inset-bottom)); }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; margin-bottom: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: left; transition: background .15s, border-color .15s, transform .1s; }
+  .row:active { transform: scale(.985); background: #1f242d; }
+  .row .n { flex: none; min-width: 34px; height: 26px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; background: #0f1216; color: var(--text-3); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .row .m { flex: 1; min-width: 0; }
+  .row .m b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .m span { display: block; margin-top: 2px; font-size: 13px; color: var(--text-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: pre-line; }
+  .row.live { border-color: var(--live); background: linear-gradient(90deg, rgba(239,68,68,.16), rgba(239,68,68,.04)); }
+  .row.live .n { background: var(--live); color: #fff; }
+  .row .go { flex: none; padding: 6px 12px; border-radius: 8px; background: #262c38; font-size: 13px; font-weight: 700; color: var(--text-2); }
+  .row.on .go { background: var(--gold); color: #2a1b05; }
+  .empty { padding: 26px 10px; text-align: center; color: var(--text-3); }
+  #toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; padding: 10px 16px; border-radius: 22px; background: rgba(40,45,54,.96); border: 1px solid #4a5260; font-size: 14px; transition: opacity .2s, transform .3s var(--ease); pointer-events: none; z-index: 20; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (min-width: 700px) {
+    #app { max-width: 980px; margin: 0 auto; display: grid; grid-template-columns: 1.1fr 1fr; grid-template-rows: auto auto auto auto auto 1fr; column-gap: 18px; padding-bottom: 14px; }
+    header { grid-column: 1 / -1; }
+    .screen, .now, .next, .nav, .tools { grid-column: 1; }
+    .tabs { grid-column: 2; grid-row: 2; }
+    .list { grid-column: 2; grid-row: 3 / -1; margin: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="pinScreen" class="hidden">
+  <div class="logo">S</div>
+  <h1>Sanctum remote</h1>
+  <p>Type the PIN shown on the Sanctum computer under <b>Settings → Phone remote</b>.</p>
+  <div class="dots" id="dots"><span></span><span></span><span></span><span></span></div>
+  <div id="pinMsg"></div>
+  <div class="keys" id="keys"></div>
+</div>
+
+<div id="app" class="hidden">
+  <header><div class="logo">S</div><div class="t"><b id="svcName">Sanctum</b><span id="conn" class="conn">Connecting…</span></div></header>
+  <div class="screen" id="screen"><div id="stage"></div><div class="badge" id="badge">NOTHING ON SCREEN</div></div>
+  <div class="now"><b id="nowTitle">—</b><span class="pos" id="nowPos"></span></div>
+  <div class="next" id="next"></div>
+  <div class="nav">
+    <button id="bPrev" aria-label="Back"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+    <button id="bNext" aria-label="Next">Next<svg class="i" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+  </div>
+  <div class="tools">
+    <button id="bBlack"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 5l18 14"/></svg>Black</button>
+    <button id="bHide"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>Hide words</button>
+    <button id="bWall"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Logo</button>
+  </div>
+  <div class="tabs" id="tabs"><button data-t="slides" class="active">Slides</button><button data-t="playlist">Playlist</button><button data-t="names" id="tabNames">Names</button></div>
+  <div class="list" id="list"></div>
+</div>
+<div id="toast"></div>
+
+<script src="render.js"></script>
+<script>
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let pin = localStorage.getItem('sanctumPin') || '';
+  let info = null; // the console's summary
+  let live = null; // the latest { state, settings }
+  let tab = 'slides';
+  let events = null;
+  let stage = null;
+
+  function toast(t) {
+    const el = $('#toast');
+    el.textContent = t;
+    el.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+  const buzz = () => {}; // buttons press in visibly; phone vibration is left out (iPhones ignore it)
+
+  // ---------------------------------------------------------------- PIN
+  let typed = '';
+  function showPin(msg = '') {
+    $('#app').classList.add('hidden');
+    $('#pinScreen').classList.remove('hidden');
+    $('#pinMsg').textContent = msg;
+    typed = '';
+    drawDots();
+    if (events) events.close(), (events = null);
+  }
+  function drawDots() {
+    [...$('#dots').children].forEach((d, i) => d.classList.toggle('on', i < typed.length));
+  }
+  $('#keys').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map((k) => `<button class="${k === '' || k === '⌫' ? 'ghost' : ''}" data-k="${k}" ${k === '' ? 'disabled' : ''}>${k}</button>`).join('');
+  $('#keys').addEventListener('click', async (e) => {
+    const k = e.target.closest('button')?.dataset.k;
+    if (k == null || k === '') return;
+    buzz();
+    if (k === '⌫') typed = typed.slice(0, -1);
+    else if (typed.length < 4) typed += k;
+    drawDots();
+    if (typed.length === 4) {
+      const r = await hello(typed);
+      if (r.ok) {
+        pin = typed;
+        localStorage.setItem('sanctumPin', pin);
+        start();
+      } else {
+        $('#dots').classList.add('shake');
+        setTimeout(() => $('#dots').classList.remove('shake'), 450);
+        $('#pinMsg').textContent = r.error;
+        typed = '';
+        setTimeout(drawDots, 300);
+      }
+    }
+  });
+  async function hello(p) {
+    try {
+      const res = await fetch('/remote/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pin': p }, body: '{"cmd":"hello"}' });
+      if (res.ok) return { ok: true };
+      return { ok: false, code: res.status, error: (await res.json().catch(() => ({}))).error || 'Sanctum said no.' };
+    } catch {
+      return { ok: false, code: 0, error: 'Cannot reach Sanctum. Is this phone on the church Wi-Fi?' };
+    }
+  }
+
+  // ---------------------------------------------------------------- commands
+  async function send(msg) {
+    buzz();
+    try {
+      const res = await fetch('/remote/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: JSON.stringify(msg) });
+      if (res.status === 401 || res.status === 403) return showPin((await res.json().catch(() => ({}))).error);
+      if (!res.ok) toast((await res.json().catch(() => ({}))).error || 'Sanctum did not accept that');
+    } catch {
+      toast('Cannot reach Sanctum');
+    }
+  }
+  $('#bNext').onclick = () => send({ cmd: 'next' });
+  $('#bPrev').onclick = () => send({ cmd: 'prev' });
+  $('#bBlack').onclick = () => send({ cmd: 'black' });
+  $('#bHide').onclick = () => send({ cmd: 'hideText' });
+  $('#bWall').onclick = () => send({ cmd: 'wallpaper' });
+  // Swipe on the picture: left = next, right = back. Keyboards and clickers paired to a tablet work too.
+  let sx = null;
+  $('#screen').addEventListener('touchstart', (e) => (sx = e.touches[0].clientX), { passive: true });
+  $('#screen').addEventListener('touchend', (e) => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    sx = null;
+    if (Math.abs(dx) > 40) send({ cmd: dx < 0 ? 'next' : 'prev' });
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('#app').classList.contains('hidden')) return;
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) e.preventDefault(), send({ cmd: 'next' });
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) e.preventDefault(), send({ cmd: 'prev' });
+    if (e.key === '.' || e.key === 'b') send({ cmd: 'black' });
+  });
+  $('#tabs').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    tab = b.dataset.t;
+    [...$('#tabs').children].forEach((x) => x.classList.toggle('active', x === b));
+    drawList(true);
+  };
+  $('#list').onclick = (e) => {
+    const r = e.target.closest('[data-go]');
+    if (!r) return;
+    const [kind, v] = r.dataset.go.split(':');
+    if (kind === 'slide') send({ cmd: 'slide', index: +v });
+    if (kind === 'item') send({ cmd: 'item', i: +v });
+    if (kind === 'name') send({ cmd: 'strap', id: v });
+  };
+
+  // ---------------------------------------------------------------- live updates
+  function start() {
+    $('#pinScreen').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    if (!stage) stage = new Render.LiveStage($('#stage'), { audio: false });
+    if (events) events.close();
+    events = new EventSource('/remote/events?pin=' + encodeURIComponent(pin));
+    events.onopen = () => {
+      $('#conn').className = 'conn on';
+      $('#conn').textContent = 'Connected';
+    };
+    events.onerror = async () => {
+      $('#conn').className = 'conn off';
+      $('#conn').textContent = 'Reconnecting…';
+      const r = await hello(pin);
+      if (!r.ok && (r.code === 401 || r.code === 403)) showPin(r.error);
+    };
+    events.addEventListener('live', (e) => {
+      live = JSON.parse(e.data);
+      const st = live.state || {};
+      Render.preloadFonts([st.style || {}]);
+      stage.update({ ...st, streamMode: undefined }, live.settings || {});
+      drawNow();
+    });
+    events.addEventListener('remote', (e) => {
+      info = JSON.parse(e.data);
+      drawNow();
+      drawList();
+    });
+  }
+  function drawNow() {
+    const L = info && info.live;
+    $('#svcName').textContent = info ? info.service || 'Sanctum' : 'Sanctum';
+    $('#screen').classList.toggle('live', !!L);
+    $('#badge').textContent = info?.black ? 'BLACK' : L ? 'LIVE' : info?.wall ? 'LOGO' : 'NOTHING ON SCREEN';
+    $('#nowTitle').textContent = L ? L.title : 'Nothing on screen';
+    $('#nowPos').textContent = L ? `${L.slides[L.index]?.label || L.index + 1} · ${L.index + 1}/${L.slides.length}` : '';
+    $('#next').innerHTML = info?.next ? `Next: <b>${esc(info.next)}</b>` : '';
+    $('#bBlack').classList.toggle('on', !!info?.black);
+    $('#bHide').classList.toggle('on', !!info?.clear);
+    $('#bWall').classList.toggle('on', !!info?.wall);
+    $('#tabNames').classList.toggle('hidden', !(info?.people || []).length);
+  }
+  let lastList = '';
+  function drawList(force) {
+    if (!info) return;
+    if (tab === 'names' && !(info.people || []).length) tab = 'slides';
+    [...$('#tabs').children].forEach((x) => x.classList.toggle('active', x.dataset.t === tab));
+    let html = '';
+    const L = info.live;
+    if (tab === 'slides') {
+      html = L
+        ? L.slides.map((s, i) => `<button class="row${i === L.index ? ' live' : ''}" data-go="slide:${i}"><span class="n">${esc(s.label || i + 1)}</span><span class="m"><span>${esc(s.text || '')}</span></span></button>`).join('')
+        : '<div class="empty">Nothing is on screen. Pick something from the playlist.</div>';
+    } else if (tab === 'playlist') {
+      html = info.items.length
+        ? info.items.map((it) => `<button class="row${it.i === info.liveItem ? ' live' : ''}" data-go="item:${it.i}"><span class="n">${it.i + 1}</span><span class="m"><b>${esc(it.title)}</b><span>${esc(it.sub)}</span></span></button>`).join('')
+        : '<div class="empty">The playlist is empty.</div>';
+    } else {
+      html = (info.people || []).map((p) => `<button class="row${p.id === info.strap ? ' on' : ''}" data-go="name:${esc(p.id)}"><span class="m"><b>${esc(p.name)}</b><span>${esc(p.role)}</span></span><span class="go">${p.id === info.strap ? 'Hide' : 'Show on stream'}</span></button>`).join('');
+    }
+    if (html === lastList && !force) return;
+    lastList = html;
+    const list = $('#list');
+    list.innerHTML = html;
+    const cur = list.querySelector('.row.live');
+    if (cur) cur.scrollIntoView({ block: 'nearest', behavior: force ? 'auto' : 'smooth' });
+  }
+  window.addEventListener('resize', () => Render.rescaleAll());
+
+  (async () => {
+    if (!pin) return showPin();
+    const r = await hello(pin);
+    if (r.ok) start();
+    else showPin(r.code === 401 ? '' : r.error);
+  })();
+</script>
+</body>
+</html>

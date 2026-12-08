@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sanctum Output</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="stage.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  #host { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script src="render.js"></script>
+<script>
+  const stage = new Render.LiveStage(document.getElementById('host'), { audio: true, report: (info) => api.video.reportTime(info) });
+
+  // Apply updates strictly in order; when the slide fonts change, give them a moment to load first
+  // so the first slide in a new font never visibly re-flows.
+  let queue = Promise.resolve();
+  let fontKey = '';
+  api.live.onUpdate(({ state, settings }) => {
+    queue = queue.then(async () => {
+      const st = state.style || {};
+      const key = [st.fontFamily, st.fontWeight, st.italic].join('|');
+      if (key !== fontKey) {
+        fontKey = key;
+        await Promise.race([Render.preloadFonts([st]), new Promise((r) => setTimeout(r, 600))]);
+      }
+      stage.update(state, settings);
+    });
+  });
+  api.video.onControl((cmd) => stage.videoControl(cmd));
+</script>
+</body>
+</html>

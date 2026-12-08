@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sanctum — stream</title>
+<!-- Opened by vMix (Add Input → Web Browser) or OBS (Browser Source) on the stream computer. -->
+<script>window.SANCTUM_MEDIA_BASE = '/data/';</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="stage.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body.full { background: #000; }
+  #host { position: absolute; left: 50%; top: 50%; width: min(100vw, 177.7778vh); aspect-ratio: 16 / 9; transform: translate(-50%, -50%); }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script src="render.js"></script>
+<script src="../shared/streamlayout.js"></script>
+<script src="streamview.js"></script>
+<script>
+  const full = new URLSearchParams(location.search).get('mode') === 'full';
+  document.body.classList.toggle('full', full);
+  const host = document.getElementById('host');
+  const view = full ? new Render.LiveStage(host, { audio: false }) : new StreamView(host);
+
+  // Updates are applied in order; a new slide font is loaded before its first slide is drawn.
+  let queue = Promise.resolve();
+  let fontKey = '';
+  const events = new EventSource('/events');
+  events.onmessage = (e) => {
+    const p = JSON.parse(e.data);
+    queue = queue.then(async () => {
+      const st = (p.state && p.state.style) || {};
+      const key = [st.fontFamily, st.fontWeight, st.italic].join('|');
+      if (key !== fontKey) {
+        fontKey = key;
+        await Promise.race([Render.preloadFonts([st]), new Promise((r) => setTimeout(r, 500))]);
+      }
+      if (full) view.update(p.state || {}, p.settings || {});
+      else view.update(p);
+      window.__applied = Date.now();
+    });
+  };
+  events.addEventListener('time', (e) => {
+    const info = JSON.parse(e.data);
+    if (!full) return view.syncVideo(info);
+    const v = view.video;
+    if (v && Math.abs(v.currentTime - info.t) > 0.4) v.currentTime = info.t;
+  });
+  window.addEventListener('resize', () => Render.rescaleAll());
+</script>
+</body>
+</html>

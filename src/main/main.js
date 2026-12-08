@@ -1,0 +1,547 @@
+// Sanctum — main process
+const { app, BrowserWindow, ipcMain, dialog, screen, protocol, net, Menu, shell, session, systemPreferences, nativeTheme } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
+const store = require('./store');
+const bible = require('./bible');
+const slides = require('./slides');
+const pptx = require('./pptx');
+const stream = require('./stream');
+const vmix = require('./vmix');
+const updates = require('./updates');
+const StreamLayout = require('../shared/streamlayout');
+
+// The output must keep playing videos and moving backgrounds even when another window covers it
+// (one-screen rehearsals, or the operator window on top of a windowed output).
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-media-suspend');
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'sanctum', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
+]);
+
+let operatorWin = null;
+let outputWin = null;
+let liveState = { kind: 'clear' };
+let strap = null; // the name caption on the stream: { name, role } or null
+
+const RENDERER = path.join(__dirname, '..', 'renderer');
+
+function createOperator() {
+  operatorWin = new BrowserWindow({
+    width: 1500,
+    height: 920,
+    minWidth: 1180,
+    minHeight: 720,
+    title: 'Sanctum',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1015' : '#eceef2',
+    show: !process.env.SANCTUM_SMOKE,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  operatorWin.loadFile(path.join(RENDERER, 'operator.html'));
+  operatorWin.on('closed', () => {
+    operatorWin = null;
+    if (outputWin) outputWin.close();
+    app.quit();
+  });
+}
+
+function pickDisplay(displayId) {
+  const displays = screen.getAllDisplays();
+  if (displayId) {
+    const d = displays.find((x) => String(x.id) === String(displayId));
+    if (d) return d;
+  }
+  const primary = screen.getPrimaryDisplay();
+  return displays.find((d) => d.id !== primary.id) || primary;
+}
+
+function openOutput(displayId) {
+  const display = pickDisplay(displayId);
+  const isSeparate = display.id !== screen.getPrimaryDisplay().id;
+  if (outputWin) {
+    outputWin.setFullScreen(false);
+    outputWin.setBounds(display.bounds);
+    if (isSeparate) outputWin.setFullScreen(true);
+    outputWin.show();
+    return;
+  }
+  const b = display.bounds;
+  outputWin = new BrowserWindow({
+    x: b.x,
+    y: b.y,
+    width: isSeparate ? b.width : 960,
+    height: isSeparate ? b.height : 540,
+    frame: !isSeparate,
+    fullscreen: isSeparate,
+    backgroundColor: '#000000',
+    title: 'Sanctum Output',
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  outputWin.loadFile(path.join(RENDERER, 'output.html'));
+  outputWin.once('ready-to-show', () => {
+    if (process.env.SANCTUM_SMOKE) {
+      outputWin.setFocusable(false);
+      outputWin.showInactive();
+    } else outputWin.show();
+  });
+  outputWin.webContents.on('did-finish-load', () => sendOutput());
+  outputWin.on('closed', () => {
+    outputWin = null;
+    operatorWin?.webContents.send('output:status', false);
+  });
+  operatorWin?.webContents.send('output:status', true);
+}
+
+function sendOutput() {
+  const settings = store.getSettings();
+  if (outputWin) outputWin.webContents.send('live:update', { state: liveState, settings });
+  // The stream overlay gets the same picture at the same moment.
+  stream.broadcast({ state: liveState, strap, settings: { bgColor: settings.bgColor, transitionMs: settings.transitionMs, transition: settings.transition, stream: settings.stream } });
+  // Side by side: vMix moves the camera into the free half (optional).
+  const cfg = { ...StreamLayout.DEFAULTS, ...(settings.stream || {}) };
+  const side = cfg.enabled && cfg.vmixMove && StreamLayout.decide(liveState, cfg) === 'side';
+  if (side || vmix.isMoved()) vmix.move(cfg, side, cfg.side === 'left' ? 'left' : 'right', StreamLayout.sideFraction(cfg));
+}
+// One small web server does both jobs: the stream overlay and the phone remote.
+const serverWanted = (s) => !!(s.stream?.enabled || s.remote?.enabled);
+function applyStreamSettings(prev) {
+  const s = store.getSettings();
+  const port = +(s.stream || {}).port || 7780;
+  const st = stream.status();
+  if (serverWanted(s) && (!st.running || st.port !== port || !prev)) return stream.start(port);
+  if (!serverWanted(s) && st.running) return stream.stop();
+  return st;
+}
+const newPin = () => String(Math.floor(1000 + Math.random() * 9000));
+
+// Speech model for "say a verse" (Vosk, English, ~40 MB, runs offline once downloaded).
+const VOICE_MODEL = 'vosk-model-small-en-us-0.15.tar.gz';
+const VOICE_URL = 'https://ccoreilly.github.io/vosk-browser/models/' + VOICE_MODEL;
+const voicePath = () => path.join(store.dirs.root, 'voice', VOICE_MODEL);
+async function downloadVoice(onProgress) {
+  const dest = voicePath();
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const res = await fetch(VOICE_URL);
+  if (!res.ok) throw new Error('Download failed: HTTP ' + res.status);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const out = fs.createWriteStream(dest + '.part');
+  const reader = res.body.getReader();
+  let got = 0;
+  let last = -1;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!out.write(Buffer.from(value))) await new Promise((r) => out.once('drain', r));
+    got += value.length;
+    const pct = total ? Math.floor((got / total) * 100) : -1;
+    if (pct !== last) onProgress((last = pct));
+  }
+  await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+  fs.renameSync(dest + '.part', dest);
+  return true;
+}
+
+// Menu items send a command to the console. The function keys follow Holyrics:
+// F5 start, Shift+F5 start from the first paragraph, F8 wallpaper, Shift+F8 end and show the wallpaper,
+// F9 hide/show the words, F10 black screen.
+const cmd = (name) => () => operatorWin?.webContents.send('cmd', name);
+function buildMenu() {
+  const isMac = process.platform === 'darwin';
+  const item = (label, name, accelerator) => ({ label, click: cmd(name), ...(accelerator ? { accelerator } : {}) });
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        item('New Song', 'newSong', 'CmdOrCtrl+N'),
+        item('Quick Slide…', 'newText', 'CmdOrCtrl+Shift+N'),
+        item('New Slides…', 'newSlides', 'CmdOrCtrl+Alt+N'),
+        { type: 'separator' },
+        item('Import Songs (Holyrics, Text, OpenLyrics)…', 'importSongs'),
+        item('Import Photos && Videos…', 'importMedia', 'CmdOrCtrl+I'),
+        item('Import Presentation…', 'importPres'),
+        { type: 'separator' },
+        item('Save a Full Backup…', 'backup:full'),
+        item('Restore a Backup…', 'backup:restore'),
+        ...(isMac ? [] : [{ type: 'separator' }, item('Settings…', 'settings', 'CmdOrCtrl+,')]),
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        item('Undo', 'undo', 'CmdOrCtrl+Z'),
+        item('Redo', 'redo', isMac ? 'CmdOrCtrl+Shift+Z' : 'CmdOrCtrl+Y'),
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+        { type: 'separator' },
+        item('Find Song', 'find', 'CmdOrCtrl+F'),
+        item('Search Everything…', 'palette', 'CmdOrCtrl+K'),
+        ...(isMac ? [{ type: 'separator' }, item('Settings…', 'settings', 'CmdOrCtrl+,')] : []),
+      ],
+    },
+    {
+      label: 'Presentation',
+      submenu: [
+        item('Start', 'start', 'F5'),
+        item('Start from First Paragraph', 'startFirst', 'Shift+F5'),
+        { type: 'separator' },
+        item('Show Wallpaper', 'wallpaper', 'F8'),
+        item('End and Show Wallpaper', 'endWallpaper', 'Shift+F8'),
+        item('Hide / Show Text', 'hideText', 'F9'),
+        item('Black Screen', 'black', 'F10'),
+        { type: 'separator' },
+        item('Next Slide   (→  Space)', 'next'),
+        item('Previous Slide   (←)', 'prev'),
+        item('Back to Previous Item   (`)', 'back'),
+        item('End Presentation   (Esc)', 'end'),
+        { type: 'separator' },
+        item('Projector On / Off', 'output', 'CmdOrCtrl+Shift+O'),
+        { type: 'separator' },
+        item('Stream: Automatic', 'stream:auto', 'CmdOrCtrl+Alt+1'),
+        item('Stream: Full Screen', 'stream:full', 'CmdOrCtrl+Alt+2'),
+        item('Stream: Hide', 'stream:off', 'CmdOrCtrl+Alt+3'),
+        item('Live Stream Settings…', 'settings:stream'),
+      ],
+    },
+    {
+      label: 'Bible',
+      submenu: [
+        item('Open Bible', 'mode:bible', 'CmdOrCtrl+2'),
+        item('Change Version   (B)', 'cycleVersion'),
+        item('Search in Book…', 'findBible', 'CmdOrCtrl+Shift+F'),
+        item('Listen for Verses', 'listen', 'CmdOrCtrl+L'),
+        { type: 'separator' },
+        item('Bible Translations…', 'settings:bible'),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        item('Songs', 'mode:songs', 'CmdOrCtrl+1'),
+        item('Bible', 'mode:bible'),
+        item('Media', 'mode:media', 'CmdOrCtrl+3'),
+        item('Slides', 'mode:pres', 'CmdOrCtrl+4'),
+        { type: 'separator' },
+        item('Edit Themes…', 'themes', 'CmdOrCtrl+T'),
+        { type: 'separator' },
+        item('Light / Dark Look', 'look:toggle', 'CmdOrCtrl+Shift+L'),
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+        { role: 'toggleDevTools' },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [item('Keyboard Shortcuts', 'shortcuts', 'F1')],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+app.whenReady().then(() => {
+  store.init(app.getPath('userData'));
+  bible.init(store.dirs.bibles);
+  setLook(store.getSettings().look);
+
+  // Serve imported media/slides: sanctum://file/<relative path inside data dir>
+  protocol.handle('sanctum', (req) => {
+    const url = new URL(req.url);
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const full = path.normalize(path.join(store.dirs.root, rel));
+    if (!full.startsWith(store.dirs.root)) return new Response('forbidden', { status: 403 });
+    return net.fetch(pathToFileURL(full).toString(), { headers: req.headers }).then((r) => {
+      // The speech engine loads its model from a worker, which needs this header.
+      const headers = new Headers(r.headers);
+      headers.set('Access-Control-Allow-Origin', '*');
+      return new Response(r.body, { status: r.status, headers });
+    });
+  });
+
+  // The microphone is only used by "Listen for verses".
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media' || perm === 'clipboard-sanitized-write'));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media' || perm === 'clipboard-sanitized-write');
+
+  stream.init({
+    root: store.dirs.root,
+    status: (st) => operatorWin?.webContents.send('stream:status', st),
+    remote: {
+      pin: () => {
+        const r = store.getSettings().remote || {};
+        return r.enabled && r.pin ? String(r.pin) : null;
+      },
+      onCmd: (msg) => operatorWin?.webContents.send('remote:cmd', msg),
+    },
+  });
+  if (!store.getSettings().remote?.pin) store.saveSettings({ ...store.getSettings(), remote: { enabled: false, ...(store.getSettings().remote || {}), pin: newPin() } });
+  vmix.init({ status: (st) => operatorWin?.webContents.send('vmix:status', st) });
+  applyStreamSettings(null);
+
+  buildMenu();
+  createOperator();
+
+  // New versions from GitHub: looked for a little after start and every six hours, never installed by themselves.
+  updates.init((st) => operatorWin?.webContents.send('update:state', st));
+  const autoCheck = () => store.getSettings().updateCheck !== false && (!process.env.SANCTUM_SMOKE || process.env.SANCTUM_UPDATE_URL) && updates.check(true);
+  setTimeout(autoCheck, process.env.SANCTUM_SMOKE ? 3000 : 12000);
+  setInterval(autoCheck, 6 * 3600 * 1000);
+
+  screen.on('display-added', () => operatorWin?.webContents.send('screens:changed'));
+  screen.on('display-removed', () => operatorWin?.webContents.send('screens:changed'));
+});
+
+app.on('window-all-closed', () => app.quit());
+
+// ---------- IPC ----------
+ipcMain.handle('lib:get', () => store.getLibrary());
+ipcMain.handle('lib:save', (_e, lib) => store.saveLibrary(lib));
+ipcMain.handle('settings:get', () => store.getSettings());
+ipcMain.handle('settings:save', async (_e, s) => {
+  const before = store.getSettings();
+  store.saveSettings(s);
+  const after = store.getSettings();
+  if (serverWanted(before) !== serverWanted(after) || +before.stream?.port !== +after.stream?.port) await applyStreamSettings(before);
+  // A new PIN, or the remote switched off: phones that were signed in must sign in again.
+  if (before.remote?.pin !== after.remote?.pin || (before.remote?.enabled && !after.remote?.enabled)) stream.dropRemotes();
+  sendOutput();
+  return true;
+});
+ipcMain.on('remote:state', (_e, info) => stream.remoteState(info));
+ipcMain.handle('remote:newPin', () => newPin());
+ipcMain.handle('update:get', () => updates.getState());
+ipcMain.handle('update:check', () => updates.check(false));
+ipcMain.handle('update:download', () => updates.download());
+ipcMain.handle('update:install', () => updates.installNow());
+ipcMain.handle('update:page', () => updates.openPage());
+ipcMain.handle('remote:qr', (_e, text) => require('qrcode').toString(String(text), { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }));
+ipcMain.handle('strap:set', (_e, next) => {
+  strap = next && next.name ? { name: String(next.name), role: String(next.role || '') } : null;
+  sendOutput();
+  return true;
+});
+ipcMain.handle('stream:status', () => stream.status());
+ipcMain.handle('vmix:test', () => {
+  const cfg = { ...StreamLayout.DEFAULTS, ...(store.getSettings().stream || {}) };
+  return vmix.test(cfg, cfg.side === 'left' ? 'left' : 'right', StreamLayout.sideFraction(cfg));
+});
+
+ipcMain.handle('voice:status', () => ({ installed: fs.existsSync(voicePath()), url: 'sanctum://data/voice/' + VOICE_MODEL }));
+ipcMain.handle('voice:download', (e) => downloadVoice((pct) => e.sender.send('voice:progress', pct)));
+ipcMain.handle('voice:askMic', async () => {
+  if (process.platform !== 'darwin' || process.env.SANCTUM_SMOKE) return true;
+  if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true;
+  return systemPreferences.askForMediaAccess('microphone');
+});
+
+ipcMain.handle('live:set', (_e, state) => {
+  liveState = state;
+  sendOutput();
+  return true;
+});
+ipcMain.handle('video:control', (_e, cmd) => {
+  outputWin?.webContents.send('video:control', cmd);
+});
+ipcMain.on('video:time', (_e, info) => {
+  operatorWin?.webContents.send('video:time', info);
+  stream.sendTime(info);
+});
+
+ipcMain.handle('screens:list', () => {
+  const primary = screen.getPrimaryDisplay().id;
+  const all = screen.getAllDisplays();
+  return all.map((d, i) => {
+    const name = d.label || 'Display ' + (i + 1);
+    const size = `${d.size.width}×${d.size.height}`;
+    // Short name in the picker; the size only when two screens share a name.
+    const twin = all.some((o) => o !== d && o.label === d.label);
+    return {
+      id: String(d.id),
+      label: twin || !d.label ? `${name} · ${size}` : name,
+      detail: `${name}, ${size}${d.id === primary ? ' (main screen)' : ''}`,
+      primary: d.id === primary,
+    };
+  });
+});
+ipcMain.handle('output:open', (_e, displayId) => openOutput(displayId));
+ipcMain.handle('output:close', () => outputWin?.close());
+ipcMain.handle('output:isOpen', () => !!outputWin);
+
+// Media
+ipcMain.handle('media:import', async () => {
+  const r = await dialog.showOpenDialog(operatorWin, {
+    title: 'Import photos & videos',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Images & Videos', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'mp4', 'mov', 'm4v', 'webm', 'mkv'] },
+    ],
+  });
+  if (r.canceled) return [];
+  return Promise.all(r.filePaths.map((p) => store.importMedia(p)));
+});
+ipcMain.handle('media:importPaths', (_e, paths) => Promise.all(paths.map((p) => store.importMedia(p))));
+ipcMain.handle('media:saveThumb', (_e, id, dataUrl) => store.saveThumb(id, dataUrl));
+ipcMain.handle('media:delete', (_e, rel) => store.deleteFile(rel));
+
+// Presentations (PowerPoint / Keynote / PDF / images)
+ipcMain.handle('pres:pick', async () => {
+  const r = await dialog.showOpenDialog(operatorWin, {
+    title: 'Import presentation',
+    properties: ['openFile'],
+    filters: [{ name: 'Presentations', extensions: ['pptx', 'ppsx', 'potx', 'ppt', 'pps', 'key', 'odp', 'pdf'] }],
+  });
+  if (r.canceled) return null;
+  return r.filePaths[0];
+});
+ipcMain.handle('pres:toPdf', async (_e, filePath) => slides.toPdf(filePath, store.dirs.tmp));
+ipcMain.handle('pres:readFile', (_e, p) => fs.readFileSync(p));
+ipcMain.handle('pres:saveSlides', (_e, { name, images }) => store.saveSlides(name, images));
+ipcMain.handle('pres:deleteDir', (_e, rel) => store.deleteFile(rel));
+ipcMain.handle('pres:converters', () => slides.availableConverters());
+ipcMain.handle('pres:pptx', (_e, file) => pptx.extract(file, store.dirs.slides));
+
+// Bible
+ipcMain.handle('bible:catalog', () => bible.catalog());
+ipcMain.handle('bible:installed', () => bible.installed());
+ipcMain.handle('bible:download', (e, abbr) => bible.download(abbr, (pct) => e.sender.send('bible:progress', { abbr, pct })));
+ipcMain.handle('bible:get', (_e, abbr) => bible.get(abbr));
+ipcMain.handle('bible:remove', (_e, abbr) => bible.remove(abbr));
+ipcMain.handle('bible:import', async () => {
+  const r = await dialog.showOpenDialog(operatorWin, {
+    title: 'Import a Bible (Zefania XML, OSIS XML or JSON)',
+    properties: ['openFile'],
+    filters: [{ name: 'Bible files', extensions: ['xml', 'json', 'osis'] }],
+  });
+  if (r.canceled) return null;
+  return bible.importFile(r.filePaths[0]);
+});
+
+// Songs import/export
+ipcMain.handle('songs:importText', async () => {
+  const r = await dialog.showOpenDialog(operatorWin, {
+    title: 'Import song lyrics (.txt)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Text', extensions: ['txt'] }],
+  });
+  if (r.canceled) return [];
+  return r.filePaths.map((p) => ({ title: path.basename(p, path.extname(p)), lyrics: fs.readFileSync(p, 'utf8') }));
+});
+// Songs from Holyrics, read through its API Server (Holyrics → File → Settings → API Server).
+async function holyricsCall(conn, action, body = {}) {
+  const host = String(conn.host || '').trim() || '127.0.0.1';
+  const port = +conn.port;
+  if (!port) throw new Error('Type the port shown in Holyrics → File → Settings → API Server');
+  const url = `http://${host.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}:${port}/api/${action}?token=${encodeURIComponent(String(conn.token || '').trim())}`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  } catch (e) {
+    throw new Error(`Holyrics did not answer at ${host}:${port}. Is Holyrics open with the API Server switched on?`);
+  }
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`Holyrics answered, but not with song data (HTTP ${res.status}). Check the port.`);
+  }
+  if (json.status !== 'ok') throw new Error(/token/i.test(json.error || '') ? 'Holyrics did not accept the token. Copy it again from the API Server settings, and allow it to read songs.' : 'Holyrics: ' + (json.error || 'error'));
+  return json.data;
+}
+ipcMain.handle('holyrics:songs', async (_e, conn) => {
+  const list = (await holyricsCall(conn, 'GetSongs')) || [];
+  // Older Holyrics versions list songs without their words; fetch those one by one.
+  const missing = list.filter((s) => s && s.id != null && !Array.isArray(s.slides));
+  for (let i = 0; i < missing.length; i += 8) {
+    await Promise.all(
+      missing.slice(i, i + 8).map(async (s) => {
+        try {
+          const full = await holyricsCall(conn, 'GetLyrics', { id: s.id });
+          if (full) Object.assign(s, full);
+        } catch {}
+      })
+    );
+  }
+  return list;
+});
+ipcMain.handle('songs:pickFiles', async () => {
+  const r = await dialog.showOpenDialog(operatorWin, {
+    title: 'Import songs',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Songs (text, OpenLyrics)', extensions: ['txt', 'xml'] }],
+  });
+  if (r.canceled) return [];
+  return r.filePaths.map(readSongFile);
+});
+function readSongFile(p) {
+  const buf = fs.readFileSync(p);
+  let text;
+  if (buf[0] === 0xff && buf[1] === 0xfe) text = buf.slice(2).toString('utf16le');
+  else if (buf[0] === 0xfe && buf[1] === 0xff) text = Buffer.from(buf.slice(2)).swap16().toString('utf16le');
+  else text = buf.toString('utf8').replace(/^\uFEFF/, '');
+  return { name: path.basename(p, path.extname(p)), ext: path.extname(p).toLowerCase(), text };
+}
+ipcMain.handle('songs:readPaths', (_e, paths) => paths.map(readSongFile));
+ipcMain.handle('backup:export', async () => {
+  const r = await dialog.showSaveDialog(operatorWin, { defaultPath: 'sanctum-library.json' });
+  if (r.canceled) return false;
+  fs.writeFileSync(r.filePath, JSON.stringify(store.getLibrary(), null, 2));
+  return true;
+});
+ipcMain.handle('data:reveal', () => shell.openPath(store.dirs.root));
+
+// Light or dark console. The window's colour scheme follows this (title bar, scroll bars, and the CSS).
+function setLook(look) {
+  nativeTheme.themeSource = ['light', 'dark', 'system'].includes(look) ? look : 'dark';
+}
+ipcMain.handle('look:set', (_e, look) => setLook(look));
+
+// Moving to another computer: a folder with everything (songs, playlists, themes, photos, videos, slides,
+// Bibles, the voice model and settings). Restoring it on the other computer brings the same Sanctum back.
+const BACKUP_MARK = 'sanctum-backup.json';
+const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
+ipcMain.handle('backup:full', async (_e, testDir) => {
+  let parent = process.env.SANCTUM_SMOKE && testDir;
+  if (!parent) {
+    const r = await dialog.showOpenDialog(operatorWin, { title: 'Where should the backup go? (a USB stick or shared drive works well)', properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save the backup here' });
+    if (r.canceled) return null;
+    parent = r.filePaths[0];
+  }
+  let dest = path.join(parent, `Sanctum backup ${stamp().slice(0, 10)}`);
+  for (let i = 2; fs.existsSync(dest); i++) dest = path.join(parent, `Sanctum backup ${stamp().slice(0, 10)} (${i})`);
+  await fs.promises.cp(store.dirs.root, dest, { recursive: true, filter: (src) => !src.startsWith(store.dirs.tmp) });
+  fs.writeFileSync(path.join(dest, BACKUP_MARK), JSON.stringify({ app: 'Sanctum', version: app.getVersion(), made: new Date().toISOString(), from: process.platform }, null, 2));
+  return dest;
+});
+ipcMain.handle('backup:restore', async (_e, testDir) => {
+  let src = process.env.SANCTUM_SMOKE && testDir;
+  if (!src) {
+    const r = await dialog.showOpenDialog(operatorWin, { title: 'Choose a Sanctum backup folder', properties: ['openDirectory'], buttonLabel: 'Restore this backup' });
+    if (r.canceled) return null;
+    src = r.filePaths[0];
+  }
+  if (!fs.existsSync(path.join(src, 'library.json'))) return { error: 'That folder is not a Sanctum backup. Choose the folder named “Sanctum backup …”.' };
+  if (path.resolve(src) === path.resolve(store.dirs.root)) return { error: 'That is the library Sanctum is using right now.' };
+  // Let go of open files, then keep what was here beside it (nothing is deleted) and copy the backup in.
+  if (outputWin) outputWin.close();
+  stream.stop();
+  store.freeze();
+  const root = store.dirs.root;
+  const kept = `${root} before restore ${stamp()}`;
+  try {
+    fs.renameSync(root, kept);
+  } catch (e) {
+    store.freeze(false);
+    return { error: 'Sanctum could not set the current library aside (' + e.code + '). Close any program showing Sanctum’s files and try again.' };
+  }
+  await fs.promises.cp(src, root, { recursive: true, filter: (f) => path.basename(f) !== BACKUP_MARK });
+  if (!process.env.SANCTUM_SMOKE) setTimeout(() => (app.relaunch(), app.exit(0)), 300);
+  return { ok: true, kept };
+});
