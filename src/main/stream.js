@@ -3,6 +3,7 @@
 //   http://<this computer>:<port>/overlay  — transparent lower thirds and a picture-in-picture corner
 //   http://<this computer>:<port>/full     — an exact copy of the projector
 //   http://<this computer>:<port>/remote  — the phone remote for preachers (needs the PIN from Settings)
+//   http://<this computer>:<port>/stage   — the stage display: the words now and next, for the band and the preacher
 // Changes are pushed the moment they happen (Server-Sent Events), so the stream never lags the projector.
 const http = require('http');
 const fs = require('fs');
@@ -46,10 +47,16 @@ let remoteInfo = null;
 let remote = { pin: () => null, onCmd: () => {}, onAsk: async () => null };
 const fails = new Map(); // address → { n, until }: five wrong PINs lock that phone out for a minute
 
-function init({ root, status, remote: r }) {
+// Stage display: phones and tablets that only look (no PIN), and the console's summary for them.
+const stages = new Set();
+let stageInfo = null;
+let stage = { enabled: () => false };
+
+function init({ root, status, remote: r, stage: st }) {
   dataRoot = root;
   onStatus = status || onStatus;
   if (r) remote = r;
+  if (st) stage = st;
 }
 
 function lanAddresses() {
@@ -66,6 +73,7 @@ function status() {
     port,
     clients: clients.size,
     remotes: remotes.size,
+    stages: stages.size,
     error: lastError,
     hosts,
     host: hosts[0] || 'localhost',
@@ -201,6 +209,34 @@ function handleRemote(req, res, p, url) {
   res.end('not found');
 }
 
+const STAGE_OFF = 'The stage display is switched off in Sanctum (Settings → Stage display).';
+function handleStage(req, res, p) {
+  if (p === '/stage' || p === '/stage/') {
+    res.writeHead(302, { Location: '/src/renderer/stage-display.html' });
+    return res.end();
+  }
+  // Is the stage display on? (An event stream can't say why it was refused.)
+  if (p === '/stage/hello') return stage.enabled() ? json(res, 200, { ok: true }) : json(res, 403, { error: STAGE_OFF });
+  if (p === '/stage/events') {
+    if (!stage.enabled()) return json(res, 403, { error: STAGE_OFF });
+    req.socket.setNoDelay(true);
+    req.socket.setTimeout(0);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write('retry: 1500\n\n');
+    if (payload) res.write(`event: live\ndata: ${JSON.stringify(payload)}\n\n`);
+    if (stageInfo) res.write(`event: stage\ndata: ${JSON.stringify(stageInfo)}\n\n`);
+    stages.add(res);
+    notify();
+    req.on('close', () => {
+      stages.delete(res);
+      notify();
+    });
+    return;
+  }
+  res.writeHead(404);
+  res.end('not found');
+}
+
 function handle(req, res) {
   let url;
   try {
@@ -211,6 +247,7 @@ function handle(req, res) {
   }
   const p = decodeURIComponent(url.pathname);
   if (p === '/remote' || p.startsWith('/remote/')) return handleRemote(req, res, p, url);
+  if (p === '/stage' || p.startsWith('/stage/')) return handleStage(req, res, p);
   if (p === '/' || p === '/overlay' || p === '/full') {
     const mode = p === '/full' ? 'full' : 'overlay';
     res.writeHead(302, { Location: `/src/renderer/stream.html?mode=${mode}${url.search ? '&' + url.search.slice(1) : ''}` });
@@ -278,9 +315,10 @@ function start(wantPort) {
 
 function stop(tell = true) {
   if (server) {
-    for (const c of [...clients, ...remotes]) c.end();
+    for (const c of [...clients, ...remotes, ...stages]) c.end();
     clients.clear();
     remotes.clear();
+    stages.clear();
     server.close();
     server = null;
   }
@@ -294,9 +332,9 @@ function broadcast(next) {
     const msg = `data: ${JSON.stringify(next)}\n\n`;
     for (const c of clients) c.write(msg);
   }
-  if (remotes.size) {
+  if (remotes.size || stages.size) {
     const msg = `event: live\ndata: ${JSON.stringify(next)}\n\n`;
-    for (const c of remotes) c.write(msg);
+    for (const c of [...remotes, ...stages]) c.write(msg);
   }
 }
 /** The console's summary for phones: playlist, the live item's slides, toggles, names. */
@@ -312,6 +350,19 @@ function dropRemotes() {
   remotes.clear();
   notify();
 }
+/** The console's summary for the stage display: the words now and next, the booth's message. */
+function stageState(info) {
+  stageInfo = info;
+  if (!stages.size) return;
+  const msg = `event: stage\ndata: ${JSON.stringify(info)}\n\n`;
+  for (const c of stages) c.write(msg);
+}
+/** The stage display was switched off: its screens say so. */
+function dropStages() {
+  for (const c of stages) c.end();
+  stages.clear();
+  notify();
+}
 function sendTime(info) {
   if (!clients.size) return;
   const msg = `event: time\ndata: ${JSON.stringify(info)}\n\n`;
@@ -319,7 +370,7 @@ function sendTime(info) {
 }
 // Keeps the connection alive through routers and proxies that drop idle connections.
 setInterval(() => {
-  for (const c of [...clients, ...remotes]) c.write(': ping\n\n');
+  for (const c of [...clients, ...remotes, ...stages]) c.write(': ping\n\n');
 }, 15000).unref();
 
-module.exports = { init, start, stop, status, broadcast, sendTime, remoteState, dropRemotes };
+module.exports = { init, start, stop, status, broadcast, sendTime, remoteState, dropRemotes, stageState, dropStages };

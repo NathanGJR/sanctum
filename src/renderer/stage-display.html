@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sanctum stage</title>
+<!-- The stage display: opened on a phone, tablet or any screen at http://<Sanctum computer>:<port>/stage.
+     It only looks: the words on the projector now and next, the clock, and a message from the booth. -->
+<script>window.SANCTUM_MEDIA_BASE = '/data/';</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="stage.css">
+<style>
+  :root { --dim: #8d96a6; --line: #262b34; --live: #ef4444; --msg: #facc15; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.3 'Inter', -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; border: none; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+  .hidden { display: none !important; }
+  svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  #app { display: flex; flex-direction: column; height: 100%; gap: 1.2vmin;
+    padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  header { display: flex; align-items: center; gap: 14px; flex: none; font-size: clamp(14px, 2.6vmin, 26px); color: var(--dim); min-height: 1.8em; }
+  .clock { color: #fff; font-weight: 700; font-size: 1.45em; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .where { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.6em; }
+  .where b { color: #e6e9ef; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .where span { flex: none; font-variant-numeric: tabular-nums; }
+  .pill { flex: none; padding: 0.15em 0.6em; border-radius: 0.4em; font-size: 0.75em; font-weight: 700; letter-spacing: 0.08em; background: #20242c; color: var(--dim); }
+  .pill.live { background: var(--live); color: #fff; }
+  .pill.black { background: #fff; color: #000; }
+  .pill.hide { background: #f59e0b; color: #000; }
+  .pill.logo { background: #3b82f6; color: #fff; }
+  .conn { width: 0.55em; height: 0.55em; border-radius: 50%; background: #34d399; flex: none; }
+  .conn.off { background: var(--live); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+  #bOpts { flex: none; width: 1.9em; height: 1.9em; display: grid; place-items: center; border-radius: 0.45em; color: var(--dim); }
+  #bOpts:active { background: #1c2029; }
+  #bOpts svg { width: 1.15em; height: 1.15em; }
+
+  /* the booth's message: big, until the booth clears it */
+  .msg { flex: none; padding: 0.35em 0.6em; border-radius: 0.3em; background: var(--msg); color: #000; text-align: center; font-weight: 800; line-height: 1.15;
+    font-size: clamp(24px, 7vmin, 84px); overflow-wrap: anywhere; }
+  .msg.flash { animation: flash 0.5s 4; }
+  @keyframes flash { 50% { background: #fff7c2; transform: scale(1.015); } }
+
+  /* now and next */
+  .part { position: relative; display: flex; flex-direction: column; min-height: 0; }
+  #now { flex: 1 1 0; }
+  #next { flex: 0 0 30%; border-top: 2px solid var(--line); padding-top: 1vmin; color: var(--dim); }
+  body.no-next #next { display: none; }
+  .label { flex: none; font-size: clamp(12px, 2.2vmin, 22px); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #now .label { color: #f2c16b; }
+  .label b { color: #c9ced8; font-weight: 700; }
+  .words { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .fit { white-space: pre-line; text-align: center; font-weight: 600; line-height: 1.16; overflow-wrap: break-word; max-width: 100%; }
+  #now .fit { color: #fff; }
+  #next .fit { color: #b9c0cc; font-weight: 500; }
+  .words.dim .fit { opacity: 0.45; }
+  .pic { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .pic-in { position: relative; height: 100%; max-width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #2a2f38; }
+  .note { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.5em; color: var(--dim); font-size: clamp(18px, 5vmin, 48px); font-weight: 600; text-align: center; }
+
+  /* nothing on screen: the clock big, and what comes up next in the playlist */
+  #idle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vmin; text-align: center; }
+  #idle .big { font-size: clamp(56px, 22vmin, 260px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1; }
+  #idle .sub { font-size: clamp(16px, 3.6vmin, 36px); color: var(--dim); }
+  #idle .sub b { color: #e6e9ef; font-weight: 600; }
+  body.idle #now, body.idle #next { display: none; }
+  body.no-clock header .clock { display: none; }
+
+  /* switched off, or not reachable */
+  #off { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: #000; }
+  #off h1 { margin: 0; font-size: clamp(20px, 4vmin, 34px); }
+  #off p { margin: 0; max-width: 520px; color: var(--dim); font-size: clamp(15px, 2.6vmin, 20px); }
+
+  /* this screen's own options */
+  #opts { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.55); z-index: 10; }
+  .sheet { width: min(460px, 100%); margin: 0 auto; padding: 18px 18px max(18px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; background: #171a20; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6); }
+  @media (min-height: 560px) and (min-width: 600px) { #opts { align-items: center; } .sheet { border-radius: 16px; } }
+  .sheet h2 { margin: 0 0 12px; font-size: 18px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .seg { display: inline-flex; background: #0e1015; border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { padding: 7px 12px; border-radius: 7px; color: var(--dim); font-size: 14px; font-weight: 600; }
+  .seg button.on { background: #2c3240; color: #fff; }
+  .switch { width: 50px; height: 30px; border-radius: 15px; background: #2c3240; position: relative; transition: background 0.15s; flex: none; }
+  .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .switch.on { background: #34c759; }
+  .switch.on::after { transform: translateX(20px); }
+  .tip { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--dim); }
+  .sheet .done { width: 100%; margin-top: 14px; height: 44px; border-radius: 10px; background: #4d8dff; color: #fff; font-weight: 600; }
+  .sheet .wide { width: 100%; margin-top: 4px; height: 42px; border-radius: 10px; background: #232834; font-weight: 600; }
+</style>
+</head>
+<body class="idle">
+<div id="app">
+  <header>
+    <span class="conn" id="conn" title="Connected to Sanctum"></span>
+    <div class="clock" id="clock"></div>
+    <div class="where"><b id="title"></b><span id="pos"></span></div>
+    <div class="pill" id="pill">NOT LIVE</div>
+    <button id="bOpts" aria-label="Options for this screen"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </header>
+  <div class="msg hidden" id="msg"></div>
+  <section class="part" id="now">
+    <div class="label" id="nowLabel"></div>
+    <div class="words" id="nowWords"><div class="fit"></div></div>
+    <div class="pic hidden" id="nowPic"><div class="pic-in" id="nowStage"></div></div>
+    <div class="note hidden" id="nowNote"></div>
+  </section>
+  <section class="part" id="next">
+    <div class="label" id="nextLabel"></div>
+    <div class="words" id="nextWords"><div class="fit"></div></div>
+    <div class="pic hidden" id="nextPic"><div class="pic-in" id="nextStage"></div></div>
+    <div class="note hidden" id="nextNote"></div>
+  </section>
+  <div id="idle" class="hidden"><div class="big" id="idleClock"></div><div class="sub" id="idleSub"></div></div>
+</div>
+
+<div id="off" class="hidden">
+  <h1 id="offTitle">Connecting to Sanctum…</h1>
+  <p id="offText">This screen shows the words on the projector, what comes next, and messages from the booth.</p>
+</div>
+
+<div id="opts" class="hidden">
+  <div class="sheet" role="dialog" aria-label="Options for this screen">
+    <h2>This screen</h2>
+    <div class="row"><span>Words</span><div class="seg" id="oSize"><button data-v="0.65">Medium</button><button data-v="0.8">Large</button><button data-v="1">Fill</button></div></div>
+    <div class="row"><span>Show what comes next</span><button class="switch" id="oNext" aria-label="Show what comes next"></button></div>
+    <div class="row"><span>Show the clock</span><button class="switch" id="oClock" aria-label="Show the clock"></button></div>
+    <button class="wide hidden" id="oFull">Full screen</button>
+    <p class="tip" id="oTip"></p>
+    <button class="done" id="oDone">Done</button>
+  </div>
+</div>
+
+<script src="render.js"></script>
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  // ---- this screen's options, kept on this device
+  const KEY = 'sanctum-stage';
+  let opts = { size: 1, next: true, clock: true };
+  try {
+    opts = { ...opts, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  } catch {}
+  const saveOpts = () => {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(opts));
+    } catch {}
+  };
+
+  let live = null; // the projector's picture: { state, settings }
+  let info = null; // the console's summary: the words now and next, the message
+  let events = null;
+  let nowStage = null;
+  let nextStage = null;
+  let lastMsg = null;
+
+  // ---- the clock
+  const time = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  function tick() {
+    $('#clock').textContent = time();
+    $('#idleClock').textContent = time();
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // ---- words as big as the space allows
+  function fit(box, max) {
+    const t = box.firstElementChild;
+    if (!t.textContent) return;
+    let lo = 10;
+    let hi = Math.max(12, Math.min(max, box.clientHeight));
+    t.style.fontSize = hi + 'px';
+    if (t.offsetHeight <= box.clientHeight && t.scrollWidth <= box.clientWidth) return;
+    for (let i = 0; i < 14 && hi - lo > 0.5; i++) {
+      const mid = (lo + hi) / 2;
+      t.style.fontSize = mid + 'px';
+      if (t.offsetHeight <= box.clientHeight && t.scrollWidth <= box.clientWidth) lo = mid;
+      else hi = mid;
+    }
+    t.style.fontSize = Math.floor(lo) + 'px';
+  }
+  function fitAll() {
+    const big = Math.min(innerHeight * 0.3, innerWidth * 0.16) * opts.size;
+    fit($('#nowWords'), big);
+    fit($('#nextWords'), Math.min(big * 0.62, parseFloat($('#nowWords .fit').style.fontSize) || big));
+  }
+  addEventListener('resize', () => requestAnimationFrame(fitAll));
+
+  // ---- one part (now or next): words, a picture, or a note
+  const PIC = new Set(['picture']);
+  function showPart(which, slide, state) {
+    const words = $('#' + which + 'Words');
+    const pic = $('#' + which + 'Pic');
+    const note = $('#' + which + 'Note');
+    const kind = slide ? slide.kind : 'none';
+    words.classList.toggle('hidden', kind !== 'text');
+    pic.classList.toggle('hidden', !PIC.has(kind) || !state);
+    note.classList.toggle('hidden', !(kind === 'video' || (PIC.has(kind) && !state) || kind === 'none'));
+    words.firstElementChild.textContent = kind === 'text' ? slide.text : '';
+    if (kind === 'video') note.textContent = '▶  Video';
+    else if (PIC.has(kind) && !state) note.textContent = slide.text || 'Picture';
+    else if (kind === 'none') note.textContent = which === 'next' ? '' : '';
+    if (PIC.has(kind) && state) {
+      const host = $('#' + which + 'Stage');
+      let st = which === 'now' ? nowStage : nextStage;
+      if (!st) {
+        st = new Render.LiveStage(host, { audio: false, still: true });
+        if (which === 'now') nowStage = st;
+        else nextStage = st;
+      }
+      // the stage always sees the slide, even while the projector is black or showing the logo
+      st.update({ ...state, black: false, clearText: false, wallpaper: null, streamMode: undefined }, (live && live.settings) || {});
+    }
+  }
+
+  function draw() {
+    const L = info;
+    const on = !!(L && L.now);
+    document.body.classList.toggle('idle', !on);
+    $('#idle').classList.toggle('hidden', on);
+    // the projector's state
+    const pill = $('#pill');
+    const [cls, txt] = L && L.black ? ['black', 'BLACK'] : L && L.wall ? ['logo', 'LOGO'] : L && L.clear && on ? ['hide', 'WORDS HIDDEN'] : on ? ['live', 'LIVE'] : ['', 'NOT LIVE'];
+    pill.className = 'pill ' + cls;
+    pill.textContent = txt;
+    $('#title').textContent = on ? L.title : (L && L.service) || '';
+    $('#pos').textContent = on && L.count > 1 ? `${L.index + 1} / ${L.count}` : '';
+    // the booth's message
+    const m = L && L.message;
+    const box = $('#msg');
+    box.classList.toggle('hidden', !m);
+    if (m) {
+      box.textContent = m.text;
+      if (lastMsg !== m.id) {
+        box.classList.remove('flash');
+        void box.offsetWidth;
+        box.classList.add('flash');
+      }
+    }
+    lastMsg = m ? m.id : null;
+    if (!on) {
+      $('#idleSub').innerHTML = '';
+      const sub = $('#idleSub');
+      if (L && L.nextItem) {
+        sub.append('Up next: ');
+        const b = document.createElement('b');
+        b.textContent = L.nextItem;
+        sub.append(b);
+      } else sub.textContent = 'Nothing on the screen';
+      return;
+    }
+    $('#nowLabel').textContent = L.now.label || '';
+    showPart('now', L.now, live && live.state);
+    $('#nowWords').classList.toggle('dim', !!(L.black || L.clear || L.wall));
+    // next: the next slide, or the next item in the playlist after the last one
+    const nl = $('#nextLabel');
+    nl.textContent = '';
+    nl.append('Next ');
+    const b = document.createElement('b');
+    if (L.next) {
+      b.textContent = L.next.label ? '· ' + L.next.label : '';
+      nl.append(b);
+      showPart('next', L.next, L.nextState);
+    } else {
+      b.textContent = L.nextItem ? '· ' + L.nextItem : '· End';
+      nl.append(b);
+      showPart('next', { kind: 'text', text: L.nextItem ? L.nextItem : '' }, null);
+    }
+    requestAnimationFrame(fitAll);
+  }
+
+  // ---- the connection to Sanctum
+  function setConn(ok) {
+    $('#conn').classList.toggle('off', !ok);
+    $('#conn').title = ok ? 'Connected to Sanctum' : 'Reconnecting to Sanctum…';
+  }
+  function showOff(title, text) {
+    $('#offTitle').textContent = title;
+    $('#offText').textContent = text;
+    $('#off').classList.remove('hidden');
+  }
+  async function hello() {
+    try {
+      const r = await fetch('/stage/hello', { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      return { ok: r.ok, error: j.error };
+    } catch {
+      return { ok: false, error: '' };
+    }
+  }
+  let retry = null;
+  async function connect() {
+    clearTimeout(retry);
+    const h = await hello();
+    if (!h.ok) {
+      if (events) events.close();
+      events = null;
+      if (h.error) showOff('The stage display is off', h.error);
+      else showOff('Can’t reach Sanctum', 'Check that this device is on the same Wi-Fi as the Sanctum computer, and that Sanctum is open. Trying again…');
+      retry = setTimeout(connect, 3000);
+      return;
+    }
+    $('#off').classList.add('hidden');
+    if (events) events.close();
+    events = new EventSource('/stage/events');
+    events.onopen = () => setConn(true);
+    events.onerror = () => {
+      setConn(false);
+      // closed for good (switched off) or the computer went away: ask why, and keep trying
+      if (events.readyState === EventSource.CLOSED) retry = setTimeout(connect, 1500);
+      else
+        hello().then((r) => {
+          if (!r.ok) connect();
+        });
+    };
+    events.addEventListener('live', (e) => {
+      live = JSON.parse(e.data);
+      const st = live.state || {};
+      Render.preloadFonts([st.style || {}]);
+      draw();
+    });
+    events.addEventListener('stage', (e) => {
+      info = JSON.parse(e.data);
+      draw();
+    });
+  }
+
+  // ---- keep the screen on where the browser allows it
+  let lock = null;
+  const canLock = 'wakeLock' in navigator && window.isSecureContext;
+  async function keepAwake() {
+    if (!canLock || document.visibilityState !== 'visible') return;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+    } catch {}
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  keepAwake();
+
+  // ---- options
+  function drawOpts() {
+    document.body.classList.toggle('no-next', !opts.next);
+    document.body.classList.toggle('no-clock', !opts.clock);
+    $('#oNext').classList.toggle('on', opts.next);
+    $('#oClock').classList.toggle('on', opts.clock);
+    [...$('#oSize').children].forEach((b) => b.classList.toggle('on', +b.dataset.v === +opts.size));
+    requestAnimationFrame(fitAll);
+  }
+  $('#bOpts').onclick = () => $('#opts').classList.remove('hidden');
+  $('#oDone').onclick = () => $('#opts').classList.add('hidden');
+  $('#opts').onclick = (e) => e.target.id === 'opts' && $('#opts').classList.add('hidden');
+  $('#oSize').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    opts.size = +b.dataset.v;
+    saveOpts();
+    drawOpts();
+  };
+  $('#oNext').onclick = () => ((opts.next = !opts.next), saveOpts(), drawOpts());
+  $('#oClock').onclick = () => ((opts.clock = !opts.clock), saveOpts(), drawOpts());
+  const fsEl = document.documentElement;
+  const canFull = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+  $('#oFull').classList.toggle('hidden', !canFull);
+  $('#oFull').onclick = () => {
+    $('#opts').classList.add('hidden');
+    if (document.fullscreenElement) return document.exitFullscreen();
+    (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl);
+  };
+  $('#oTip').textContent = canLock
+    ? 'This screen stays on while the page is open.'
+    : 'Keep this screen from going dark during the service: on an iPhone or iPad, Settings → Display & Brightness → Auto-Lock → Never; on Android, Settings → Display → Screen timeout. On an iPhone or iPad, Share → Add to Home Screen opens it full screen.';
+  drawOpts();
+  connect();
+})();
+</script>
+</body>
+</html>

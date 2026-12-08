@@ -72,7 +72,7 @@ function openNamesPop(anchor) {
 }
 
 // ---------------------------------------------------------------- phone remote
-function slideSummary(s) {
+function slideSummary(s, max = 160) {
   const c = s.content || {};
   let text = '';
   if (c.kind === 'text') text = String(c.text || '').replace(/[⁣]\d+[⁣]/g, '').replace(/\s*\n\s*/g, '\n').trim();
@@ -80,7 +80,7 @@ function slideSummary(s) {
   else if (c.kind === 'image') text = 'Picture';
   else if (c.kind === 'video') text = 'Video';
   else if (c.kind === 'slide') text = 'Slide';
-  return { label: s.book ? s.label : s.title ? 'Title' : s.label || '', text: text.slice(0, 160) };
+  return { label: s.book ? s.label : s.title ? 'Title' : s.label || '', text: text.slice(0, max) };
 }
 /** Scripture moves verse to verse and chapter to chapter: name the chapter that is up now. */
 function liveTitle(L) {
@@ -95,7 +95,7 @@ function remoteState() {
     service: svc.name,
     items: svc.items.map((it, i) => ({ i, type: it.type, title: itemTitle(it), sub: itemSub(it) })),
     liveItem: L ? svc.items.indexOf(L.item) : -1,
-    live: L ? { title: liveTitle(L), type: L.item.type, index: L.index, slides: L.slides.map(slideSummary) } : null,
+    live: L ? { title: liveTitle(L), type: L.item.type, index: L.index, slides: L.slides.map((s) => slideSummary(s)) } : null,
     next: L ? $('#nextLabel').textContent : '',
     black: !!S.black,
     clear: !!S.clearText,
@@ -106,6 +106,7 @@ function remoteState() {
 }
 let remoteQueued = false;
 function remoteSync() {
+  self.stageSync?.(); // the stage display follows the same changes
   if (remoteQueued || !S.settings.remote?.enabled) return;
   remoteQueued = true;
   setTimeout(() => {

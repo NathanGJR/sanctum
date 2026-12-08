@@ -10,6 +10,8 @@
     "dist": "electron-builder --mac --win",
     "smoke": "electron test/smoke.js",
     "web": "node build/web.js",
+    "hub": "node build/hub.js",
+    "test:hub": "node test/hub-sql.js",
     "perf": "electron test/perf.js",
     "icon": "electron build/make-icon.js",
     "release": "node build/release.js"
@@ -18,6 +20,8 @@
   "author": "Sanctum",
   "license": "ISC",
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@supabase/supabase-js": "^2.120.0",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0"
   },

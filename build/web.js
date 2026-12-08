@@ -78,7 +78,7 @@ async function main() {
 
   // ---- the app's own pages and scripts
   const R = (f) => read(path.join(SRC, 'renderer', f));
-  for (const f of ['operator.js', 'importers.js', 'pptx-import.js', 'slide-editor.js', 'remote-link.js', 'song-finder.js', 'streamview.js', 'stage.css']) write(f, R(f));
+  for (const f of ['operator.js', 'importers.js', 'pptx-import.js', 'slide-editor.js', 'remote-link.js', 'stage-link.js', 'hub-link.js', 'song-finder.js', 'streamview.js', 'stage.css']) write(f, R(f));
   for (const f of ['books.js', 'streamlayout.js']) write('shared/' + f, read(path.join(SRC, 'shared', f)));
 
   // photos and videos: from this browser's storage instead of the app's sanctum:// files

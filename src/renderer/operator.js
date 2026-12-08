@@ -85,6 +85,8 @@ const ICONS = {
   moon: '<path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z"/>',
   computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   sliders: '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -3190,7 +3192,7 @@ api.screens.onChanged(renderDisplays);
 let catalogCache = null;
 let settingsTab = 'general';
 function openSettings(tab = settingsTab) {
-  if (!['general', 'stream', 'names', 'remote', 'voice', 'bible', 'keys', 'data', 'updates'].includes(tab)) tab = 'general';
+  if (!['general', 'stream', 'names', 'remote', 'stage', 'hub', 'voice', 'bible', 'keys', 'data', 'updates'].includes(tab)) tab = 'general';
   const body = document.createElement('div');
   body.className = 'settings';
   body.innerHTML = `<nav>
@@ -3198,6 +3200,8 @@ function openSettings(tab = settingsTab) {
       <button data-t="stream">${icon('stream')}Live stream (vMix)</button>
       <button data-t="names">${icon('user')}Names</button>
       <button data-t="remote">${icon('smartphone')}Phone remote</button>
+      <button data-t="stage">${icon('monitor')}Stage display</button>
+      <button data-t="hub">${icon('inbox')}Hub</button>
       <button data-t="voice">${icon('mic')}Voice</button>
       <button data-t="bible">${icon('book')}Bible translations</button>
       <button data-t="keys">${icon('keyboard')}Keyboard shortcuts</button>
@@ -3211,7 +3215,7 @@ function openSettings(tab = settingsTab) {
     settingsRefresh = null;
     $$('[data-t]', body).forEach((b) => b.classList.toggle('active', b.dataset.t === t));
     pane.scrollTop = 0;
-    ({ general: paneGeneral, stream: paneStream, names: paneNames, remote: paneRemote, voice: paneVoice, bible: paneBible, keys: paneKeys, data: paneData, updates: paneUpdates })[t](pane);
+    ({ general: paneGeneral, stream: paneStream, names: paneNames, remote: paneRemote, stage: paneStage, hub: paneHub, voice: paneVoice, bible: paneBible, keys: paneKeys, data: paneData, updates: paneUpdates })[t](pane);
   };
   $$('[data-t]', body).forEach((b) => (b.onclick = () => nav(b.dataset.t)));
   nav(tab);

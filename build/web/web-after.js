@@ -16,6 +16,8 @@
   const desktop = 'This works in the Sanctum app on a computer. In this browser preview you can look at the settings, but nothing is sent.';
   if (typeof paneStream === 'function') window.paneStream = withNote(paneStream, 'The live stream to vMix or OBS needs the Sanctum app on a computer, which runs the overlay pages. ' + 'The Stream tab above the projector preview still shows how it would look.');
   if (typeof paneRemote === 'function') window.paneRemote = withNote(paneRemote, 'The phone remote needs the Sanctum app on a computer: phones connect to it over the church Wi-Fi. ' + desktop);
+  if (typeof paneStage === 'function') window.paneStage = withNote(paneStage, 'The stage display needs the Sanctum app on a computer: phones and tablets on the church Wi-Fi connect to it. ' + desktop);
+  if (typeof paneHub === 'function') window.paneHub = withNote(paneHub, 'Bringing in what was sent to the church’s hub needs the Sanctum app on a computer. ' + desktop);
   if (typeof paneVoice === 'function') window.paneVoice = withNote(paneVoice, 'Saying a verse needs the Sanctum app on a computer, with a microphone.');
   if (typeof paneData === 'function') window.paneData = withNote(paneData, 'Backups, restoring and uninstalling are for the Sanctum app on a computer. What you make in this preview stays in this browser.');
   if (typeof paneUpdates === 'function') window.paneUpdates = withNote(paneUpdates, 'This browser preview is always the newest version. The Sanctum app on a computer updates itself.');

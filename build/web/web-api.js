@@ -435,7 +435,7 @@
       onState: on('update:state'),
     },
     stream: {
-      status: async () => ({ running: false, port: settings.stream?.port || 7780, clients: 0, remotes: 0, error: '', hosts: [] }),
+      status: async () => ({ running: false, port: settings.stream?.port || 7780, clients: 0, remotes: 0, stages: 0, error: '', hosts: [] }),
       onStatus: on('stream:status'),
       testVmix: async () => ({ ok: false, error: desktopOnly('Talking to vMix') }),
       onVmix: on('vmix:status'),
@@ -452,6 +452,13 @@
       newPin: async () => String(Math.floor(1000 + Math.random() * 9000)),
       qr: async () => '<div class="qr-off">Phones connect to the Sanctum app on a computer</div>',
     },
+    stage: { state: () => {} },
+    hub: (() => {
+      const no = async () => {
+        throw new Error('The hub connects in the Sanctum app on a computer.');
+      };
+      return { status: async () => ({ connected: false, page: '', email: '' }), signIn: no, signOut: async () => ({ connected: false }), list: async () => [], download: no, forget: async () => {}, remove: no, done: no, saveAs: no, open: async () => {} };
+    })(),
     voice: {
       status: async () => ({ installed: false, url: '' }),
       download: async () => {

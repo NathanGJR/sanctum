@@ -9,6 +9,7 @@ const bible = require('./bible');
 const slides = require('./slides');
 const pptx = require('./pptx');
 const stream = require('./stream');
+const hub = require('./hub');
 const vmix = require('./vmix');
 const updates = require('./updates');
 const StreamLayout = require('../shared/streamlayout');
@@ -125,8 +126,8 @@ function sendOutput() {
   const side = cfg.enabled && cfg.vmixMove && StreamLayout.decide(liveState, cfg) === 'side';
   if (side || vmix.isMoved()) vmix.move(cfg, side, cfg.side === 'left' ? 'left' : 'right', StreamLayout.sideFraction(cfg));
 }
-// One small web server does both jobs: the stream overlay and the phone remote.
-const serverWanted = (s) => !!(s.stream?.enabled || s.remote?.enabled);
+// One small web server does every job: the stream overlay, the phone remote and the stage display.
+const serverWanted = (s) => !!(s.stream?.enabled || s.remote?.enabled || s.stage?.enabled);
 function applyStreamSettings(prev) {
   const s = store.getSettings();
   const port = +(s.stream || {}).port || 7780;
@@ -290,6 +291,8 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media' || perm === 'clipboard-sanitized-write'));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === 'media' || perm === 'clipboard-sanitized-write');
 
+  // the hub's sign-in stays beside the library, never in it, so a backup never takes it to another computer
+  hub.init({ sessionFile: path.join(app.getPath('userData'), 'hub-session.json'), downloads: path.join(store.dirs.root, 'hub') });
   stream.init({
     root: store.dirs.root,
     status: (st) => operatorWin?.webContents.send('stream:status', st),
@@ -301,6 +304,7 @@ app.whenReady().then(() => {
       onCmd: (msg) => operatorWin?.webContents.send('remote:cmd', msg),
       onAsk: (msg) => askConsole(msg),
     },
+    stage: { enabled: () => !!store.getSettings().stage?.enabled },
   });
   if (!store.getSettings().remote?.pin) store.saveSettings({ ...store.getSettings(), remote: { enabled: false, ...(store.getSettings().remote || {}), pin: newPin() } });
   vmix.init({ status: (st) => operatorWin?.webContents.send('vmix:status', st) });
@@ -355,11 +359,45 @@ ipcMain.handle('settings:save', async (_e, s) => {
   if (serverWanted(before) !== serverWanted(after) || +before.stream?.port !== +after.stream?.port) await applyStreamSettings(before);
   // A new PIN, or the remote switched off: phones that were signed in must sign in again.
   if (before.remote?.pin !== after.remote?.pin || (before.remote?.enabled && !after.remote?.enabled)) stream.dropRemotes();
+  if (before.stage?.enabled && !after.stage?.enabled) stream.dropStages();
   sendOutput();
   if (before.uiScale !== after.uiScale) fitOperator();
   return true;
 });
 ipcMain.on('remote:state', (_e, info) => stream.remoteState(info));
+ipcMain.on('stage:state', (_e, info) => stream.stageState(info));
+// The church's hub (src/main/hub.js): errors go back as plain sentences.
+const hubCall = (fn) => async (_e, ...a) => {
+  try {
+    return await fn(...a);
+  } catch (e) {
+    throw new Error(e.hub ? e.message : 'The hub: ' + e.message);
+  }
+};
+ipcMain.handle('hub:status', () => hub.status());
+ipcMain.handle('hub:signIn', hubCall((page, email, password) => hub.signIn(page, email, password)));
+ipcMain.handle('hub:signOut', hubCall(() => hub.signOut()));
+ipcMain.handle('hub:list', hubCall(() => hub.list()));
+ipcMain.handle('hub:download', hubCall((item) => hub.download(item)));
+ipcMain.handle('hub:forget', (_e, p) => hub.forget(p));
+ipcMain.handle('hub:remove', hubCall((item) => hub.remove(item)));
+ipcMain.handle('hub:done', hubCall((item, on) => hub.done(item, on)));
+ipcMain.handle(
+  'hub:saveAs',
+  hubCall(async (item, testDir) => {
+    let dest = process.env.SANCTUM_SMOKE && testDir && path.join(testDir, hub.fileName(item));
+    if (!dest) {
+      const r = await dialog.showSaveDialog(operatorWin, { title: 'Save the file from the hub', defaultPath: path.join(app.getPath('downloads'), hub.fileName(item)), buttonLabel: 'Save' });
+      if (r.canceled || !r.filePath) return null;
+      dest = r.filePath;
+    }
+    return hub.saveTo(item, dest);
+  })
+);
+ipcMain.handle('hub:open', () => {
+  const p = hub.status().page;
+  if (/^https?:\/\//.test(p)) shell.openExternal(p);
+});
 // The phone asks (a search, a chapter of the Bible, the song list) and the console answers within 5 seconds.
 const asks = new Map();
 let askSeq = 0;

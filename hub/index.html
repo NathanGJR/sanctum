@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1015" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>Send to the media team</title>
+<!-- Sanctum Hub: pastors, worship leaders and presenters send song lyrics, slides and flyers to the media team.
+     Built into dist/hub by `npm run hub`; the data lives in the church's own Supabase project (hub/setup.sql). -->
+<link rel="stylesheet" href="hub.css">
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><div><b id="church">Media team</b><span>Songs, slides and flyers for the service</span></div></div>
+    <div class="who hidden" id="who"><span id="whoName"></span><button class="link" id="bMenu" aria-haspopup="menu">Account</button></div>
+  </header>
+
+  <!-- not connected to a Supabase project yet -->
+  <section class="card hidden" id="sNotSet">
+    <h1>This hub isn’t connected yet</h1>
+    <p>Whoever set it up needs to put the Supabase project’s address and public key in <code>config.js</code>. See <b>hub/README.md</b> in the Sanctum project.</p>
+  </section>
+
+  <section class="card center" id="sLoading"><div class="spin" aria-label="Loading"></div></section>
+
+  <!-- first visit: your name and the team code -->
+  <section class="card narrow hidden" id="sJoin">
+    <h1>Send things to the media team</h1>
+    <p class="lead">Song lyrics, sermon slides, flyers and videos for the service, all in one place. Do this once on each phone or computer you use.</p>
+    <form id="fJoin" novalidate>
+      <label class="field"><span>Your name</span><input id="jName" autocomplete="name" placeholder="e.g. Pastor John Mensah" maxlength="60" required></label>
+      <label class="field"><span>Team code</span><input id="jCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" maxlength="20" required><small>The media team gives you this, or it’s already filled in from their link.</small></label>
+      <p class="err" id="jErr" role="alert"></p>
+      <button class="primary big" id="jGo">Continue</button>
+    </form>
+    <p class="foot"><button class="link" id="toTeam">Media team? Sign in</button></p>
+  </section>
+
+  <!-- the media team -->
+  <section class="card narrow hidden" id="sTeamIn">
+    <h1>Media team sign in</h1>
+    <p class="lead">With the email and password made for you in the hub’s Supabase project.</p>
+    <form id="fTeam" novalidate>
+      <label class="field"><span>Email</span><input id="tEmail" type="email" autocomplete="username" required></label>
+      <label class="field"><span>Password</span><input id="tPass" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="tErr" role="alert"></p>
+      <button class="primary big" id="tGo">Sign in</button>
+    </form>
+    <p class="foot"><button class="link" id="toJoin">Back</button></p>
+  </section>
+
+  <!-- signed in -->
+  <section class="hidden" id="sHome">
+    <nav class="tabs hidden" id="tabs" role="tablist">
+      <button data-tab="inbox" role="tab">Inbox <span class="count" id="inboxCount"></span></button>
+      <button data-tab="send" role="tab">Send</button>
+      <button data-tab="team" role="tab">Team</button>
+    </nav>
+
+    <!-- send something -->
+    <div class="tab" id="tabSend">
+      <form class="card" id="fSend" novalidate>
+        <h1 id="sendHi">What are you sending?</h1>
+        <div class="kinds" id="kinds" role="radiogroup" aria-label="What are you sending?">
+          <button type="button" data-kind="lyrics" role="radio"><i class="k-lyrics"></i><b>Song lyrics</b><span>Words for a song</span></button>
+          <button type="button" data-kind="presentation" role="radio"><i class="k-presentation"></i><b>Slides</b><span>PowerPoint, Keynote or PDF</span></button>
+          <button type="button" data-kind="flyer" role="radio"><i class="k-flyer"></i><b>Flyer</b><span>Announcement or picture</span></button>
+          <button type="button" data-kind="video" role="radio"><i class="k-video"></i><b>Video</b><span>To play in the service</span></button>
+          <button type="button" data-kind="other" role="radio"><i class="k-other"></i><b>Something else</b><span>Any other file</span></button>
+        </div>
+
+        <div class="step hidden" id="stepWhen">
+          <h2>For which service?</h2>
+          <div class="chips" id="dates"></div>
+          <input type="date" id="dPick" class="hidden" aria-label="The date of the service">
+        </div>
+
+        <div class="step hidden" id="stepLyrics">
+          <h2>The song</h2>
+          <label class="field"><span>Song title</span><input id="lTitle" maxlength="120" placeholder="e.g. Way Maker"></label>
+          <div class="two">
+            <label class="field"><span>Written by <em>optional</em></span><input id="lAuthor" maxlength="120" placeholder="e.g. Sinach"></label>
+            <label class="field"><span>CCLI number <em>optional</em></span><input id="lCcli" maxlength="20" inputmode="numeric"></label>
+          </div>
+          <label class="field"><span>The words</span><textarea id="lWords" rows="10" maxlength="20000" placeholder="Paste or type the words here.&#10;&#10;Leave an empty line between verses, so each one gets its own slide."></textarea></label>
+          <p class="hint" id="lHint">Or <button type="button" class="link" id="lFileBtn">attach a file with the words</button> instead.</p>
+          <p class="hint hidden" id="lAttached"></p>
+        </div>
+
+        <div class="step hidden" id="stepFiles">
+          <h2 id="filesTitle">The files</h2>
+          <label class="drop" id="drop">
+            <input type="file" id="fileIn" multiple>
+            <b id="dropTitle">Choose files</b><span id="dropSub">or drop them here</span>
+          </label>
+          <ul class="files" id="files"></ul>
+        </div>
+
+        <div class="step hidden" id="stepNote">
+          <label class="field"><span>A note for the media team <em>optional</em></span><textarea id="note" rows="2" maxlength="1000" placeholder="e.g. Play the video right after the second song. Or a link to a big file."></textarea></label>
+          <p class="err" id="sErr" role="alert"></p>
+          <button class="primary big" id="sGo" disabled>Send</button>
+        </div>
+      </form>
+
+      <div class="card center hidden" id="sent">
+        <div class="tick" aria-hidden="true"></div>
+        <h1>Sent</h1>
+        <p class="lead" id="sentText">The media team has it.</p>
+        <button class="primary" id="sendMore">Send something else</button>
+      </div>
+
+      <div class="card" id="mine">
+        <h2>What you’ve sent</h2>
+        <p class="muted small">Things stay here until the media team takes them into Sanctum.</p>
+        <ul class="items" id="mineList"></ul>
+      </div>
+    </div>
+
+    <!-- the media team's inbox -->
+    <div class="tab hidden" id="tabInbox">
+      <div class="card">
+        <div class="row-head">
+          <h1>Inbox</h1>
+          <div class="seg" id="filter"><button data-f="new">Waiting</button><button data-f="done">Done</button><button data-f="all">All</button></div>
+        </div>
+        <p class="muted small">Sanctum on the church computer brings these into the library: <b>Hub</b> in its toolbar. Here you can look at them, download them, mark them done or delete them.</p>
+        <div id="inbox"></div>
+      </div>
+    </div>
+
+    <!-- the media team: the code, the people, the team -->
+    <div class="tab hidden" id="tabTeam">
+      <div class="card">
+        <h1>Invite people</h1>
+        <p class="lead">Send this to your pastors, worship leaders and presenters. The link fills in the team code, so they only type their name.</p>
+        <div class="code-box"><div><span class="k">Team code</span><b id="code">····-····</b></div><button class="ghost" id="newCode">New code</button></div>
+        <label class="field"><span>Message to send them</span><textarea id="invite" rows="4" readonly></textarea></label>
+        <button class="primary" id="copyInvite">Copy the message</button>
+      </div>
+      <div class="card">
+        <h2>Church name</h2>
+        <form class="inline" id="fChurch"><input id="churchName" maxlength="80"><button class="ghost">Save</button></form>
+      </div>
+      <div class="card">
+        <h2>People who can send</h2>
+        <ul class="people" id="people"></ul>
+      </div>
+      <div class="card">
+        <h2>The media team</h2>
+        <p class="muted small">They sign in with an email and a password. Make the account in Supabase first (Authentication → Users → Add user, with “Auto Confirm User” on), then add the email here.</p>
+        <ul class="people" id="team"></ul>
+        <form class="inline" id="fTeamAdd"><input id="teamEmail" type="email" placeholder="name@example.com"><button class="ghost">Add</button></form>
+      </div>
+      <div class="card">
+        <h2>Sanctum on the church computer</h2>
+        <p class="muted small">In Sanctum: <b>Settings → Hub</b>. Paste this page’s address, then sign in with a media-team email.</p>
+        <div class="code-box"><div><span class="k">This page</span><b class="url" id="hubUrl"></b></div><button class="ghost" id="copyUrl">Copy</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="menu hidden" id="menu" role="menu">
+  <button role="menuitem" id="mName">Change my name</button>
+  <button role="menuitem" id="mOut">Sign out</button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="lFile" class="hidden" accept=".txt,.doc,.docx,.pdf,.rtf,.odt,.pages,.xml,.pro,.chordpro,.cho">
+<script src="hub.js"></script>
+</body>
+</html>

@@ -890,6 +890,202 @@ app.whenReady().then(async () => {
     await wait(2500);
     check('switching the remote off signs phones out', (await pJs(`!document.querySelector('#pinScreen').classList.contains('hidden')`)) === true);
     phone.destroy();
+
+    // ---- Stage display: the words now and next on a tablet or phone, separate from the projector, no PIN
+    await js(`setSetting({ stage: { enabled: true } })`);
+    await wait(900);
+    await js(`openSettings('stage')`);
+    await wait(1200);
+    f = await js(`$('#stUrl').textContent + ' | ' + !!$('#stQr svg')`);
+    check('the stage display has its own address and code', /^http:\/\/.+:7791\/stage \| true$/.test(f), f);
+    await shot(op, '52e-settings-stage');
+    await js(`closeModal()`);
+    await js(`window.__stageItem = S.live.item; goLive(S.live.item, 0)`);
+    await wait(700);
+    const tablet = new BrowserWindow({ width: 1024, height: 768, show: false, webPreferences: { backgroundThrottling: false } });
+    watchConsole(tablet, 'stage');
+    await tablet.loadURL('http://127.0.0.1:7791/stage');
+    await wait(1800);
+    const tJs = (code) => tablet.webContents.executeJavaScript(code);
+    const sNow = () => tJs(`document.querySelector('#nowWords .fit').textContent`);
+    const sNext = () => tJs(`document.querySelector('#nextWords .fit').textContent`);
+    f = await tJs(`[document.querySelector('#title').textContent, document.querySelector('#pill').textContent, document.querySelector('#pos').textContent].join(' | ')`);
+    check('the stage display shows what is on the projector', /^Amazing Grace \| LIVE \| 1 \/ \d+$/.test(f), f);
+    f = [await sNow(), await sNext()];
+    const want = await js(`[slideSummary(S.live.slides[0], 2000).text, slideSummary(S.live.slides[1], 2000).text]`);
+    check('…its words, and the slide after it', f[0] === want[0] && f[1] === want[1] && f[0].length > 10, f.join(' / '));
+    f = await tJs(`[parseFloat(getComputedStyle(document.querySelector('#nowWords .fit')).fontSize), document.querySelector('#nowWords .fit').offsetHeight <= document.querySelector('#nowWords').clientHeight]`);
+    check('…in words as big as fit the screen', f[0] >= 36 && f[1] === true, f.join(' | '));
+    await shot(tablet, '52f-stage-display');
+    await cmd('next', 900);
+    f = await sNow();
+    check('Next on the console moves the stage display on', f === want[1], f);
+    await js(`openStagePop($('#btnStageMsg'))`);
+    await wait(500);
+    await shot(op, '52g-stage-message');
+    await js(`document.querySelector('.stage-quick [data-q="Please wrap up"]').click()`);
+    await wait(800);
+    f = await tJs(`[!document.querySelector('#msg').classList.contains('hidden'), document.querySelector('#msg').textContent].join(' | ')`);
+    check('a message from the booth shows on the stage display', f === 'true | Please wrap up', f);
+    check('…and under the projection preview', (await js(`$('#stageWhat').textContent`)) === '“Please wrap up”');
+    await wait(2200);
+    await shot(tablet, '52h-stage-message');
+    await js(`clearStageMsg(); closePop()`);
+    await wait(700);
+    check('…until it is cleared', (await tJs(`document.querySelector('#msg').classList.contains('hidden')`)) === true);
+    await cmd('black', 700);
+    f = await tJs(`document.querySelector('#pill').textContent + ' | ' + document.querySelector('#nowWords .fit').textContent.length`);
+    await cmd('black', 500);
+    check('a black projector says BLACK on the stage, which keeps the words', /^BLACK \| [1-9]\d*$/.test(f), f);
+    tablet.setSize(390, 844);
+    await wait(900);
+    f = await tJs(`[document.documentElement.scrollWidth <= innerWidth, parseFloat(getComputedStyle(document.querySelector('#nowWords .fit')).fontSize)]`);
+    check('it fits a phone too', f[0] === true && f[1] >= 18, f.join(' | '));
+    await shot(tablet, '52i-stage-phone');
+    await tJs(`document.querySelector('#bOpts').click()`);
+    await wait(300);
+    await shot(tablet, '52j-stage-options');
+    await tJs(`document.querySelector('#oNext').click(); document.querySelector('#oDone').click()`);
+    await wait(500);
+    f = await tJs(`[getComputedStyle(document.querySelector('#next')).display, JSON.parse(localStorage.getItem('sanctum-stage')).next]`);
+    check('each screen can hide what comes next, and remembers it', f[0] === 'none' && f[1] === false, f.join(' | '));
+    await tJs(`document.querySelector('#bOpts').click(); document.querySelector('#oNext').click(); document.querySelector('#oDone').click()`);
+    await cmd('end', 900);
+    f = await tJs(`[!document.querySelector('#idle').classList.contains('hidden'), document.querySelector('#idleSub').textContent, document.querySelector('#pill').textContent].join(' | ')`);
+    check('with nothing on the projector it shows the clock and what is up next', /^true \| (Up next: .+|Nothing on the screen) \| NOT LIVE$/.test(f), f);
+    await shot(tablet, '52k-stage-idle');
+    await js(`setSetting({ stage: { enabled: false } })`);
+    await wait(2500);
+    f = await tJs(`!document.querySelector('#off').classList.contains('hidden') && document.querySelector('#offTitle').textContent`);
+    check('switching the stage display off says so on its screens', f === 'The stage display is off', String(f));
+    f = await vJs(`fetch('/stage/events').then((r) => r.status)`);
+    check('…and it sends nothing while off', f === 403, String(f));
+    tablet.destroy();
+    await js(`goLive(window.__stageItem, 0)`);
+    await wait(500);
+
+    // ---- The church's hub: what pastors and worship leaders sent from their phones, brought into Sanctum
+    {
+      const { startHubServer } = require('./hub-server');
+      const hubRoot = path.join(TMP, 'hub-page');
+      fs.mkdirSync(hubRoot, { recursive: true });
+      const hs = await startHubServer({ root: hubRoot });
+      fs.writeFileSync(path.join(hubRoot, 'config.json'), JSON.stringify({ url: hs.url, key: hs.key }));
+      await hs.addUser('media@example.org', 'team-pass-1');
+      await hs.addUser('someone@example.org', 'other-pass-1');
+      const page = hs.url + '/hub/';
+      f = await js(`$('#hubCount').textContent + '|' + $('#btnHub').title.slice(0, 7)`);
+      check('the Hub button is there before the hub is set up, and says what it is', f === '|The hub', f);
+      await js(`$('#btnHub').click()`);
+      await wait(900);
+      f = await js(`!!$('#hPage') && $('.settings nav button.active')?.textContent`);
+      check('…and opens Settings → Hub until Sanctum is signed in', f === 'Hub', String(f));
+      await js(`$('#hPage').value = ${JSON.stringify(page)}; $('#hEmail').value = 'media@example.org'; $('#hPass').value = 'not-it'; $('#hGo').click()`);
+      await wait(1500);
+      f = await js(`$('#hErr').textContent`);
+      check('a wrong password is told plainly', f === 'That email and password don’t match.', f);
+      await js(`$('#hPass').value = 'team-pass-1'; $('#hGo').click()`);
+      await wait(1800);
+      f = await js(`$('.hub-conn .who') ? $('.hub-conn .who').textContent.replace(/\\s+/g, ' ').trim() : $('#hErr').textContent`);
+      check('Sanctum signs in to the church’s hub as the media team', f === `Connected to ${page}as media@example.org`, f);
+      const sess = fs.readFileSync(path.join(TMP, 'hub-session.json'), 'utf8');
+      check('…and keeps the sign-in beside the library (not in backups), never the password', !sess.includes('team-pass-1') && JSON.parse(sess).refresh && !fs.readdirSync(path.join(TMP, 'SanctumData')).includes('hub-session.json'));
+      await shot(op, '60a-settings-hub');
+      await js(`closeModal()`);
+
+      // a pastor joins with the church's code and sends things, as the hub page does
+      const code = (await hs.db.query('select team_code from hub_settings where id = 1')).rows[0].team_code;
+      const H = { apikey: hs.key, 'Content-Type': 'application/json' };
+      const anon = await (await fetch(hs.url + '/auth/v1/signup', { method: 'POST', headers: H, body: '{}' })).json();
+      const AH = { ...H, Authorization: 'Bearer ' + anon.access_token };
+      const joined = await (await fetch(hs.url + '/rest/v1/rpc/hub_join', { method: 'POST', headers: AH, body: JSON.stringify({ code, your_name: 'Pastor John' }) })).json();
+      check('a pastor joins the hub with the church’s code', joined?.ok === true, JSON.stringify(joined));
+      const sunday = new Date(Date.now() + ((7 - new Date().getDay()) % 7 || 7) * 864e5).toISOString().slice(0, 10);
+      const sendIt = async (row, file) => {
+        row.id = require('crypto').randomUUID();
+        if (file) {
+          const body = fs.readFileSync(file);
+          row.file_path = `${anon.user.id}/${row.id}${path.extname(file).toLowerCase()}`;
+          row.file_size = body.length;
+          const up = await fetch(`${hs.url}/storage/v1/object/hub/${row.file_path}`, { method: 'POST', headers: { apikey: hs.key, Authorization: 'Bearer ' + anon.access_token }, body });
+          if (!up.ok) throw new Error('upload: ' + (await up.text()));
+        }
+        const r = await fetch(hs.url + '/rest/v1/hub_items', { method: 'POST', headers: AH, body: JSON.stringify({ service_date: sunday, ...row }) });
+        if (!r.ok) throw new Error('send: ' + (await r.text()));
+        return row;
+      };
+      const flyer = await sendIt({ kind: 'flyer', title: 'Youth picnic flyer', file_name: `${sunday} Flyer - Youth picnic flyer (Pastor John).jpg`, note: 'Before the sermon, please.' }, path.join(TMP, 'Sunset hills.jpg'));
+      const deck = await sendIt({ kind: 'presentation', title: 'Advent week 3', file_name: `${sunday} Slides - Advent week 3 (Pastor John).pdf` }, path.join(TMP, 'deck.pdf'));
+      const song = await sendIt({ kind: 'lyrics', title: 'Hub Test Hymn', author: 'A. Writer', ccli: '1234567', lyrics: 'Verse 1\nWords that came from the hub\nSent from a phone\n\nChorus\nSing it out' });
+      fs.writeFileSync(path.join(TMP, 'order.docx'), 'not really a word file');
+      const other = await sendIt({ kind: 'other', title: 'Order of service', file_name: `${sunday} File - Order of service (Pastor John).docx` }, path.join(TMP, 'order.docx'));
+      await js(`hubRefresh()`);
+      await wait(1200);
+      f = await js(`$('#hubCount').textContent`);
+      check('the Hub button counts what’s waiting', f === '4', f);
+      await js(`$('#btnHub').click()`);
+      await wait(1600);
+      f = await js(`$$('.hub-row').map((r) => r.querySelector('.nm').textContent + ' [' + $$('.hub-acts .btn', r).map((b) => b.textContent.trim()).join(', ') + ']').join(' | ')`);
+      check(
+        'the inbox shows what was sent, each with where it goes in Sanctum',
+        ['Flyer - Youth picnic flyer (Pastor John).jpg [Add to Media, Save…]', 'Slides - Advent week 3 (Pastor John).pdf [Add to Slides, Save…]', 'Hub Test Hymn [Add to Songs]', 'File - Order of service (Pastor John).docx [Save…]'].every((x) => f.includes(x)),
+        f
+      );
+      f = await js(`$('.hub-group').textContent + ' | ' + $('#hbFolder').value + ' | ' + $('#hbTake').checked + ' | ' + ($('.hub-note')?.textContent || '')`);
+      check('…under its Sunday, with the note; photos go to a folder for that Sunday and things leave the hub once added', f === `${await js(`hubDay('${sunday}')`)} | +date | true | Before the sermon, please.`, f);
+      await shot(op, '60b-hub-inbox');
+      const row = (t) => `$$('.hub-row').find((r) => r.textContent.includes(${JSON.stringify(t)}))`;
+      const inHub = async (id) => (await hs.db.query('select status from hub_items where id = $1', [id])).rows[0]?.status || 'gone';
+
+      await js(`${row('Youth picnic')}.querySelector('[data-a=add]').click()`);
+      await wait(2500);
+      f = await js(`(() => { const m = S.lib.media.find((x) => x.name.includes('Youth picnic flyer')); return m ? folderById(m.folder)?.name + ' | ' + m.name : 'none'; })()`);
+      check('Add to Media: the flyer goes into a Media folder named for its Sunday', f === `${await js(`hubDay('${sunday}')`)} | ${sunday} Flyer - Youth picnic flyer (Pastor John)`, f);
+      check('…and is taken out of the hub, file and all', (await inHub(flyer.id)) === 'gone' && !hs.files.has(flyer.file_path) && !fs.readdirSync(path.join(TMP, 'SanctumData', 'hub')).some((n) => n.includes('Youth')));
+
+      await js(`${row('Advent week 3')}.querySelector('[data-a=add]').click()`);
+      await wait(3500);
+      f = await js(`(() => { const p = S.lib.presentations.find((x) => x.name.includes('Advent week 3')); return p ? p.slides.length + ' | ' + String(p.source).includes('/hub/') : 'none'; })()`);
+      check('Add to Slides: the PDF comes in as slides, its file kept in the library', f === '2 | true', f);
+      check('…and is taken out of the hub', (await inHub(deck.id)) === 'gone');
+
+      await js(`$('#hbTake').click()`);
+      await wait(300);
+      await js(`${row('Hub Test Hymn')}.querySelector('[data-a=add]').click()`);
+      await wait(1500);
+      f = await js(`(() => { const s = S.lib.songs.find((x) => x.title === 'Hub Test Hymn'); return s ? [s.author, s.ccli, s.lyrics.split('\\n')[1]].join(' | ') : 'none'; })()`);
+      check('Add to Songs: pasted lyrics become a song, with its author and CCLI number', f === 'A. Writer | 1234567 | Words that came from the hub', f);
+      check('…and with “take things out” off, it stays in the hub, marked done', (await inHub(song.id)) === 'done');
+
+      const saveDir = path.join(TMP, 'saved-from-hub');
+      fs.mkdirSync(saveDir);
+      await js(`self.__hubSaveTo = ${JSON.stringify(saveDir)}; ${row('Order of service')}.querySelector('[data-a=save]').click()`);
+      await wait(1500);
+      f = fs.readdirSync(saveDir).join(', ');
+      check('Save… puts a file that isn’t for Songs, Slides or Media in a folder, under its proper name', f === `${sunday} File - Order of service (Pastor John).docx` && fs.readFileSync(path.join(saveDir, f), 'utf8') === 'not really a word file', f);
+      f = await js(`$('#hubCount').textContent + ' | ' + $$('.hub-row').length`);
+      check('…and the inbox empties as things are dealt with', f === ' | 0', f);
+      await js(`$('#hbFilter [data-f=done]').click()`);
+      await wait(300);
+      await js(`${row('Hub Test Hymn')}.querySelector('[data-a=del]').click()`);
+      await wait(400);
+      await js(`$$('.confirm-back footer .btn').find((b) => b.textContent.trim() === 'Delete').click()`);
+      await wait(1200);
+      check('Delete takes things out of the hub for good', (await inHub(song.id)) === 'gone' && (await inHub(other.id)) === 'done');
+      await js(`$('#hbTake').click(); closeModal()`);
+
+      await js(`openSettings('hub')`);
+      await wait(800);
+      await js(`$('#hOut').click()`);
+      await wait(800);
+      check('signing out forgets the sign-in', !fs.existsSync(path.join(TMP, 'hub-session.json')) && (await js(`!!$('#hPage')`)));
+      await js(`$('#hPage').value = ${JSON.stringify(page)}; $('#hEmail').value = 'someone@example.org'; $('#hPass').value = 'other-pass-1'; $('#hGo').click()`);
+      await wait(1500);
+      f = await js(`$('#hErr').textContent`);
+      check('an account that isn’t on the media team can’t bring things in', /isn’t on the media team/.test(f) && !fs.existsSync(path.join(TMP, 'hub-session.json')), f);
+      await js(`closeModal()`);
+      await hs.close();
+    }
     // ---- The name caption's design
     await js(`setSetting({ stream: { ...streamCfg(), strapLook: 'duo', strapPlace: 'br', strapSize: 'l', strapAccent: '#38bdf8', strapFont: fontCss('Oswald') } }); showStrap(personById('p1'))`);
     await wait(1400);
