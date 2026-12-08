@@ -12,7 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const pkg = require('../package.json');
 const tag = 'v' + pkg.version;
 const { owner, repo } = pkg.build.publish[0];
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const run = (cmd, args, opts = {}) => (execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }) || '').trim(); // null when the output goes straight to the screen
 const stop = (msg) => {
   console.error('\n✗ ' + msg + '\n');
   process.exit(1);
