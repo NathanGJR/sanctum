@@ -1,6 +1,6 @@
 {
   "name": "sanctum",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Church presentation and worship software: lyrics, Bible, media, slides and a live-stream overlay",
   "main": "src/main/main.js",
   "scripts": {

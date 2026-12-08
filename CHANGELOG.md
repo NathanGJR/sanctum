@@ -2,6 +2,12 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.1
+
+- Uninstalling can now delete your library too (songs, playlists, themes, photos, videos, slides, Bibles, names and settings), but only if you tick the box. It's kept otherwise, so it's all still there if you install Sanctum again.
+  - Windows: the uninstaller asks, after its welcome page. Updates never ask and never touch the library.
+  - Mac: Settings → Backup & help → Uninstall Sanctum… moves Sanctum to the Trash, and the library too if you tick the box.
+
 ## 1.0.0
 
 The first version for download.
