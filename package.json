@@ -66,6 +66,8 @@
         }
       ],
       "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Sanctum listens for Bible references you say, such as “John three sixteen”, when you turn on Listen."
       }
