@@ -2,6 +2,12 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.4
+
+- **Fixed: typing in the Hub's password box.** Nothing showed when you typed the password in Settings → Hub, so the media team couldn't sign in. The stage display's "Your own message" box had the same problem. Both work now.
+- **Stage message is easier to find:** a **Stage message** button in the toolbar while the stage display is on (it turns yellow while a message is up), **Presentation → Message to the Stage…**, or ⌘/Ctrl+Shift+M.
+- **Send a message to one screen:** give each phone or tablet a name behind the gear on it (Pulpit, Band, Choir). The message box then has **Send to**: every screen, or only the ones you pick.
+
 ## 1.0.3
 
 - **Change the stream's layout without opening Settings:** the new **Layout** line under Stream (below the projection preview) shows what the stream is doing. Click it to pick lower third, corner, side by side, full screen or hide for scripture, lyrics, photos and slides, and which side the words go on. It reaches the stream straight away.
