@@ -188,6 +188,18 @@ app.whenReady().then(async () => {
     op.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
     await wait(450);
   };
+  // Real keystrokes into a box (setting .value would miss a handler that swallows keys)
+  const typeInto = async (sel, text) => {
+    await js(`$(${JSON.stringify(sel)}).focus()`);
+    for (const ch of text) {
+      op.webContents.sendInputEvent({ type: 'keyDown', keyCode: ch });
+      op.webContents.sendInputEvent({ type: 'char', keyCode: ch });
+      op.webContents.sendInputEvent({ type: 'keyUp', keyCode: ch });
+      await wait(40);
+    }
+    await wait(250);
+    return js(`$(${JSON.stringify(sel)}).value`);
+  };
   const cmd = async (name, ms = 700) => {
     await js(`runCommand(${JSON.stringify(name)})`);
     await wait(ms);
@@ -938,6 +950,9 @@ app.whenReady().then(async () => {
     check('Next on the console moves the stage display on', f === want[1], f);
     await js(`openStagePop($('#btnStageMsg'))`);
     await wait(500);
+    f = await typeInto('#spText', 'thanks');
+    check('the stage message box takes typing', f.length > 0, f);
+    await js(`$('#spText').value = ''`);
     await shot(op, '52g-stage-message');
     await js(`document.querySelector('.stage-quick [data-q="Please wrap up"]').click()`);
     await wait(800);
@@ -949,6 +964,31 @@ app.whenReady().then(async () => {
     await js(`clearStageMsg(); closePop()`);
     await wait(700);
     check('…until it is cleared', (await tJs(`document.querySelector('#msg').classList.contains('hidden')`)) === true);
+    // which screen a message goes to: each screen has its own name, given behind its gear
+    const band = new BrowserWindow({ width: 800, height: 600, show: false, webPreferences: { backgroundThrottling: false, partition: 'stage-band' } });
+    watchConsole(band, 'stage 2');
+    await band.loadURL('http://127.0.0.1:7791/stage');
+    await wait(1500);
+    const bJs = (code) => band.webContents.executeJavaScript(code);
+    await bJs(`document.querySelector('#bOpts').click(); document.querySelector('#oName').value = 'Band'; document.querySelector('#oName').dispatchEvent(new Event('change')); document.querySelector('#oDone').click()`);
+    await wait(1500);
+    f = await js(`stageScreens().map((s) => s.label + (s.named ? '*' : '')).sort().join(', ')`);
+    check('the booth sees each stage screen by the name given on it', /^Band\*, (Mac|Windows computer|Stage screen)$/.test(f), f);
+    check('Stage message is in the toolbar while the stage display is on', (await js(`!$('#btnStage').classList.contains('hidden') && !!$('#btnStage').offsetParent`)) === true);
+    await js(`runCommand('stageMsg')`);
+    await wait(500);
+    f = await js(`[...document.querySelectorAll('.stage-pop .stage-to .chip')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')).join(', ')`);
+    check('…and ⌘/Ctrl+Shift+M opens the message box, sending to every screen until some are picked', /^Every screen\*, /.test(f) && f.includes('Band') && !f.includes('Band*'), f);
+    await js(`[...document.querySelectorAll('.stage-pop [data-s]')].find((b) => b.textContent === 'Band').click()`);
+    await wait(200);
+    await js(`document.querySelector('.stage-pop .stage-quick [data-q="Repeat the chorus"]').click()`);
+    await wait(1000);
+    f = [await bJs(`document.querySelector('#msg').classList.contains('hidden') ? '' : document.querySelector('#msg').textContent`), await tJs(`document.querySelector('#msg').classList.contains('hidden')`), await js(`$('#stageWhat').textContent`)].join(' | ');
+    check('a message sent to one screen shows only on that screen', f === 'Repeat the chorus | true | “Repeat the chorus” → Band', f);
+    await shot(op, '52h2-stage-message-to-one');
+    await js(`clearStageMsg(); S.stageTo = []; closePop()`);
+    band.destroy();
+    await wait(700);
     await cmd('black', 700);
     f = await tJs(`document.querySelector('#pill').textContent + ' | ' + document.querySelector('#nowWords .fit').textContent.length`);
     await cmd('black', 500);
@@ -996,6 +1036,8 @@ app.whenReady().then(async () => {
       await wait(900);
       f = await js(`!!$('#hPage') && $('.settings nav button.active')?.textContent`);
       check('…and opens Settings → Hub until Sanctum is signed in', f === 'Hub', String(f));
+      f = [await typeInto('#hEmail', 'abc'), await typeInto('#hPass', 'abc')].map((v) => v.length);
+      check('the Hub email and password boxes take typing', f[0] > 0 && f[1] > 0, f.join(' / '));
       await js(`$('#hPage').value = ${JSON.stringify(page)}; $('#hEmail').value = 'media@example.org'; $('#hPass').value = 'not-it'; $('#hGo').click()`);
       await wait(1500);
       f = await js(`$('#hErr').textContent`);

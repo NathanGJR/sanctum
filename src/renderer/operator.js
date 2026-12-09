@@ -3693,6 +3693,7 @@ const SHORTCUTS = [
   [`${MODK}1 … ${MODK}4`, 'Songs, Bible, Media, Presentations tabs'],
   [`${MODK}T`, 'Edit themes'],
   [`${MODK}Shift+O`, 'Projector on / off'],
+  [`${MODK}Shift+M`, 'Message to the stage display'],
   ['Live stream', null],
   [`${MODK}Alt+1`, 'Stream follows the settings (lower third / corner)'],
   [`${MODK}Alt+2`, 'Stream shows the full screen'],
@@ -4386,6 +4387,7 @@ const COMMANDS = {
   'stream:auto': () => setStreamMode('auto'),
   'stream:full': () => setStreamMode('full'),
   'stream:off': () => setStreamMode('off'),
+  stageMsg: () => openStageMsg(),
   'strap:hide': () => hideStrap(),
   'settings:remote': () => openSettings('remote'),
   'look:toggle': () => {

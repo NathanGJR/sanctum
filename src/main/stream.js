@@ -73,7 +73,8 @@ function status() {
     port,
     clients: clients.size,
     remotes: remotes.size,
-    stages: stages.size,
+    stages: stageScreens().length,
+    stageScreens: stageScreens(),
     error: lastError,
     hosts,
     host: hosts[0] || 'localhost',
@@ -210,7 +211,23 @@ function handleRemote(req, res, p, url) {
 }
 
 const STAGE_OFF = 'The stage display is switched off in Sanctum (Settings → Stage display).';
-function handleStage(req, res, p) {
+/** Which stage screen this is: an id it keeps on the device, and the name it was given behind its gear. */
+function stageScreenOf(url) {
+  const q = url.searchParams;
+  const id = /^[a-z0-9]{6,32}$/i.test(q.get('id') || '') ? q.get('id') : '';
+  const name = String(q.get('name') || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+  return { id, name: name || 'Stage screen', named: q.get('named') === '1' };
+}
+/** The stage screens connected now, one entry per device (a device with the page open twice counts once). */
+function stageScreens() {
+  const seen = new Map();
+  for (const c of stages) {
+    const s = c.stageScreen || { id: '', name: 'Stage screen', named: false };
+    seen.set(s.id || Symbol(), s);
+  }
+  return [...seen.values()];
+}
+function handleStage(req, res, p, url) {
   if (p === '/stage' || p === '/stage/') {
     res.writeHead(302, { Location: '/src/renderer/stage-display.html' });
     return res.end();
@@ -225,6 +242,7 @@ function handleStage(req, res, p) {
     res.write('retry: 1500\n\n');
     if (payload) res.write(`event: live\ndata: ${JSON.stringify(payload)}\n\n`);
     if (stageInfo) res.write(`event: stage\ndata: ${JSON.stringify(stageInfo)}\n\n`);
+    res.stageScreen = stageScreenOf(url);
     stages.add(res);
     notify();
     req.on('close', () => {
@@ -247,7 +265,7 @@ function handle(req, res) {
   }
   const p = decodeURIComponent(url.pathname);
   if (p === '/remote' || p.startsWith('/remote/')) return handleRemote(req, res, p, url);
-  if (p === '/stage' || p.startsWith('/stage/')) return handleStage(req, res, p);
+  if (p === '/stage' || p.startsWith('/stage/')) return handleStage(req, res, p, url);
   if (p === '/' || p === '/overlay' || p === '/full') {
     const mode = p === '/full' ? 'full' : 'overlay';
     res.writeHead(302, { Location: `/src/renderer/stream.html?mode=${mode}${url.search ? '&' + url.search.slice(1) : ''}` });

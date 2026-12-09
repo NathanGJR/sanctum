@@ -53,12 +53,28 @@ function stageSync() {
 }
 
 // ---------------------------------------------------------------- the booth's message
+S.stageTo = []; // the stage screens (their ids) the next message goes to; none ticked means every screen
+const andList = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+/** The stage screens connected now, each with a label to show (two unnamed iPads read "iPad" and "iPad 2"). */
+function stageScreens() {
+  const count = {};
+  return (stageOn() ? S.stream?.stageScreens || [] : []).map((s) => {
+    count[s.name] = (count[s.name] || 0) + 1;
+    return { ...s, label: count[s.name] > 1 ? `${s.name} ${count[s.name]}` : s.name };
+  });
+}
+/** Who the next message goes to: the ticked screens that are still connected, or null for every screen. */
+function stageTargets() {
+  const to = stageScreens().filter((s) => s.id && S.stageTo.includes(s.id));
+  return to.length ? to : null;
+}
 function sendStageMsg(text) {
   text = String(text || '').trim().slice(0, 140);
   if (!text) return;
-  S.stageMsg = { id: uid(), text };
+  const to = stageTargets();
+  S.stageMsg = { id: uid(), text, to: to ? to.map((s) => s.id) : null, toNames: to ? to.map((s) => s.label) : null };
   stageSync();
-  toast(`On the stage: ${text}`);
+  toast(`${to ? 'On ' + andList(S.stageMsg.toNames) : 'On the stage'}: ${text}`);
 }
 function clearStageMsg() {
   if (!S.stageMsg) return;
@@ -70,44 +86,93 @@ function openStagePop(anchor) {
   const el = document.createElement('div');
   el.className = 'popover stage-pop';
   const draw = () => {
-    const n = S.stream?.stages || 0;
-    el.innerHTML = `<div class="pop-head"><div><div class="pop-title">Message to the stage</div><div class="pop-sub">Shows big at the top of the stage display until you clear it · ${n ? plural(n, 'screen') + ' connected' : 'no screen connected yet'}</div></div><button class="mini" id="spSetup">${icon('monitor')}Set up</button></div>
-      ${S.stageMsg ? `<div class="stage-now"><span class="t"></span><button class="btn" id="spClear">${icon('x')}Clear</button></div>` : ''}
+    const screens = stageScreens();
+    const to = stageTargets();
+    const typed = $('#spText', el)?.value || '';
+    el.innerHTML = `<div class="pop-head"><div><div class="pop-title">Message to the stage</div><div class="pop-sub">Shows big at the top of the stage screen until you clear it</div></div><button class="mini" id="spSetup">${icon('monitor')}Set up</button></div>
+      <div class="stage-to"><span class="k">Send to</span>${
+        screens.length
+          ? `<button class="chip${to ? '' : ' on'}" data-all>Every screen</button>` +
+            screens.map((s) => `<button class="chip${to && to.some((t) => t.id === s.id) ? ' on' : ''}" data-s="${esc(s.id)}"${s.id ? '' : ' disabled title="Reload the page on this screen to send to it alone"'}>${icon('monitor')}<span>${esc(s.label)}</span></button>`).join('')
+          : `<span class="muted">No stage screen is connected yet.</span> <button class="link" id="spHow">How to connect one</button>`
+      }</div>
+      ${screens.some((s) => !s.named) ? `<p class="stage-hint">Give each screen a name behind the gear on it (Pulpit, Band…) to tell them apart here.</p>` : ''}
+      ${S.stageMsg ? `<div class="stage-now"><div class="w"><div class="t"></div><div class="to"></div></div><button class="btn" id="spClear">${icon('x')}Clear</button></div>` : ''}
       <div class="stage-quick">${STAGE_QUICK.map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
       <div class="stage-own"><input id="spText" maxlength="140" placeholder="Your own message…" spellcheck="true"><button class="btn primary" id="spSend">Send</button></div>`;
-    if (S.stageMsg) $('.stage-now .t', el).textContent = S.stageMsg.text;
+    $('#spText', el).value = typed;
+    if (S.stageMsg) {
+      $('.stage-now .t', el).textContent = S.stageMsg.text;
+      $('.stage-now .to', el).textContent = S.stageMsg.toNames ? 'On ' + andList(S.stageMsg.toNames) + ' only' : 'On every stage screen';
+    }
+    if ($('[data-all]', el)) $('[data-all]', el).onclick = () => ((S.stageTo = []), draw());
+    $$('[data-s]', el).forEach(
+      (b) =>
+        (b.onclick = () => {
+          const id = b.dataset.s;
+          const now = stageTargets() ? S.stageTo.filter((x) => screens.some((s) => s.id === x)) : [];
+          S.stageTo = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+          draw();
+        })
+    );
     $$('[data-q]', el).forEach((b) => (b.onclick = () => (sendStageMsg(b.dataset.q), draw())));
     const send = () => {
       const t = $('#spText', el).value;
       if (!t.trim()) return $('#spText', el).focus();
       sendStageMsg(t);
+      $('#spText', el).value = '';
       draw();
     };
     $('#spSend', el).onclick = send;
-    $('#spText', el).onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), send());
+    $('#spText', el).onkeydown = (e) => {
+      if (e.key !== 'Enter') return; // returning false here would swallow every other key
+      e.preventDefault();
+      send();
+    };
     if ($('#spClear', el)) $('#spClear', el).onclick = () => (clearStageMsg(), draw());
+    if ($('#spHow', el)) $('#spHow', el).onclick = () => (closePop(), openSettings('stage'));
     $('#spSetup', el).onclick = () => (closePop(), openSettings('stage'));
   };
   draw();
-  el.style.width = '380px';
-  openPop(el, { rect: anchor.getBoundingClientRect() });
+  stagePopDraw = draw;
+  el.style.width = '440px';
+  openPop(el, { rect: anchor.getBoundingClientRect(), onClose: () => (stagePopDraw = null) });
   setTimeout(() => $('#spText', el)?.focus(), 30);
 }
+let stagePopDraw = null; // redraws the open message box when screens come and go
+/** The Stage message box from the toolbar, the menu or ⌘/Ctrl+Shift+M. */
+function openStageMsg() {
+  if (!stageOn()) {
+    toast('Turn on the stage display first');
+    return openSettings('stage');
+  }
+  const tb = $('#btnStage');
+  openStagePop(tb.offsetParent ? tb : $('#btnStageMsg'));
+}
 
-/** "Stage" under the projection preview, while the stage display is on. */
+/** "Stage" under the projection preview and Stage message in the toolbar, while the stage display is on. */
 function renderStageRow() {
   const row = $('#stageRow');
   if (!row) return;
-  row.classList.toggle('hidden', !stageOn());
-  const n = S.stream?.stages || 0;
+  const on = stageOn();
+  row.classList.toggle('hidden', !on);
+  const screens = stageScreens();
+  const m = S.stageMsg;
   const what = $('#stageWhat');
-  what.textContent = S.stageMsg ? `“${S.stageMsg.text}”` : n ? plural(n, 'screen') : 'no screen yet';
-  what.classList.toggle('msg-up', !!S.stageMsg);
-  $('#btnStageMsg').classList.toggle('on', !!S.stageMsg);
+  what.textContent = m ? `“${m.text}”${m.toNames ? ' → ' + m.toNames.join(', ') : ''}` : screens.length ? screens.map((s) => s.label).join(', ') : 'no screen yet';
+  what.title = m ? `On ${m.toNames ? andList(m.toNames) : 'every stage screen'}: ${m.text}` : screens.length ? `${plural(screens.length, 'stage screen')} connected` : 'No stage screen is connected yet';
+  what.classList.toggle('msg-up', !!m);
+  $('#btnStageMsg').classList.toggle('on', !!m);
+  const tb = $('#btnStage');
+  tb.classList.toggle('hidden', !on);
+  tb.classList.toggle('on', !!m);
+  tb.title = m ? `On the stage now: “${m.text}”. Click to change or clear it (${MODK}Shift+M)` : `Send a message to the stage display (${MODK}Shift+M)`;
 }
 $('#btnStageMsg').onclick = (e) => openStagePop(e.currentTarget);
+$('#btnStage').onclick = () => openStageMsg();
 api.stream.onStatus(() => {
   renderStageRow();
+  stagePopDraw?.();
   if ($('#stState')) settingsRefresh?.();
 });
 
@@ -127,10 +192,12 @@ function paneStage(p) {
             <div class="stream-status" id="stState"><span class="led"></span><span class="t"></span></div>
           </div>
         </div>
+        <div class="stage-screens" id="stScreens"></div>
         <ul class="tips">
           <li>Point the device's camera at the code, or type the address into its browser. On an iPhone or iPad, <b>Share → Add to Home Screen</b> opens it full screen, in one tap next time.</li>
           <li>Each screen has its own options behind the gear: how big the words are, whether to show what comes next, and the clock.</li>
-          <li>Send a message from <b>Stage → Message</b> under the projection preview. It shows big at the top of every stage screen until you clear it.</li>
+          <li>Send a message with <b>Stage message</b> in the toolbar (${MODK}Shift+M), to every stage screen or only some. It shows big at the top until you clear it.</li>
+          <li>Give each screen a name behind the gear on it (Pulpit, Band, Choir) to send a message to just that one.</li>
           <li>Keep the device plugged in, and set its Auto-Lock or screen timeout to Never for the service.</li>
           <li>There's no PIN: anyone on this Wi-Fi with the address can look, but nothing can be changed from it.</li>
         </ul>
@@ -158,6 +225,10 @@ function paneStage(p) {
     const box = $('#stState', p);
     box.className = 'stream-status' + (on && st.running ? ' on' : '') + (st.error ? ' err' : '');
     $('.t', box).textContent = st.error || (!on ? 'Off' : !st.running ? 'Starting…' : st.stages ? `${plural(st.stages, 'screen')} connected` : 'Ready — waiting for a screen');
+    const screens = stageScreens();
+    $('#stScreens', p).innerHTML = screens.length
+      ? `<span class="k">Connected</span>${screens.map((x) => `<span class="scr${x.named ? '' : ' unnamed'}" title="${x.named ? '' : 'Not named yet: tap the gear on that screen'}">${icon('monitor')}${esc(x.label)}</span>`).join('')}`
+      : '';
     if (on && st.running && qrFor !== url) {
       qrFor = url;
       $('#stQr', p).innerHTML = await api.remote.qr(url);

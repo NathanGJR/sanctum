@@ -231,6 +231,8 @@ function buildMenu() {
         item('Stream: Full Screen', 'stream:full', 'CmdOrCtrl+Alt+2'),
         item('Stream: Hide', 'stream:off', 'CmdOrCtrl+Alt+3'),
         item('Live Stream Settings…', 'settings:stream'),
+        { type: 'separator' },
+        item('Message to the Stage…', 'stageMsg', 'CmdOrCtrl+Shift+M'),
       ],
     },
     {

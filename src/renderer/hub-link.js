@@ -262,7 +262,9 @@ function paneHub(p) {
       }
     };
     $('#hGo', p).onclick = go;
-    $('#hPass', p).onkeydown = (e) => e.key === 'Enter' && go();
+    $('#hPass', p).onkeydown = (e) => {
+      if (e.key === 'Enter') go(); // braces: a handler that returns false would swallow every other key
+    };
   };
   settingsRefresh = null;
   draw();
