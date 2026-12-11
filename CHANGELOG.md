@@ -2,6 +2,10 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.6
+
+- **Easier to read song search results:** in Songs → Online, the results no longer sit in grey boxes, so the artist names are clear. Only the song you've picked is highlighted.
+
 ## 1.0.5
 
 - **Go to a verse by typing:** in the Bible tab, just start typing. A box opens: **lu** goes to Luke, then it asks for the chapter, then the verse (**lu 3 16**). Return shows it; Esc closes the box and leaves the screen as it was. ⌘/Ctrl+G opens it from anywhere.
