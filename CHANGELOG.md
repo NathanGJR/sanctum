@@ -2,6 +2,17 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.5
+
+- **Go to a verse by typing:** in the Bible tab, just start typing. A box opens: **lu** goes to Luke, then it asks for the chapter, then the verse (**lu 3 16**). Return shows it; Esc closes the box and leaves the screen as it was. ⌘/Ctrl+G opens it from anywhere.
+- **Passages shown:** **History** in the Bible tab lists every passage shown in the service, newest first, so a passage the preacher keeps going back to is one click away.
+- **Loop a video:** the **Loop** button by the video controls, or right-click a video. Turning it on or off never starts the video again. Fixed: jumping about in a video (the seek bar, Restart) now works.
+- **The vMix overlay looks after itself:** it connects again when Sanctum restarts, the laptop wakes or the Wi-Fi comes back, and reloads itself after an update. Settings → Live stream has an address **by name** that stays the same when the computer's network address changes, and Sanctum warns you if the address vMix uses has changed.
+- **A second computer:** a second person runs Sanctum on another computer and makes slide shows and puts up names on the main screen while the main computer handles songs and the Bible. Settings → Second computer.
+- **All your Holyrics songs, in one click:** Sanctum finds Holyrics by itself, on this computer or the church network; paste the token from Holyrics' API Server once. It can bring new and changed songs over each time it starts, and downloads the free versions of the Bibles Holyrics has.
+- **Find a song from a line of its words:** type any line you remember in Songs → Online. Sanctum now also searches Hymnary.org for hymns.
+- **Import several Bibles at once:** pick as many Bible files as you like in Settings → Bible translations.
+
 ## 1.0.4
 
 - **Fixed: typing in the Hub's password box.** Nothing showed when you typed the password in Settings → Hub, so the media team couldn't sign in. The stage display's "Your own message" box had the same problem. Both work now.
