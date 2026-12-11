@@ -414,6 +414,12 @@
       holyrics: async () => {
         throw new Error(desktopOnly('Bringing songs over from Holyrics'));
       },
+      holyricsFind: async () => {
+        throw new Error(desktopOnly('Bringing songs over from Holyrics'));
+      },
+      holyricsBibles: async () => {
+        throw new Error(desktopOnly('Bringing songs over from Holyrics'));
+      },
     },
     backup: {
       export: async () => declined('Saving a backup'),

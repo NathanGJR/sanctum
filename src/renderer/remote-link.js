@@ -145,7 +145,7 @@ api.remote.onCmd(async (m) => {
       const found = m.type === 'song' ? songById(id) : m.type === 'presentation' ? presById(id) : m.type === 'media' ? S.lib.media.find((x) => x.id === id) : null;
       if (!found) return;
       const item = { type: m.type, refId: id };
-      fromPhone(itemTitle(item), m.add);
+      fromPhone(itemTitle(item), m.add, m.from ? String(m.from).slice(0, 60) : '');
       return openResult({ item }, !!m.add);
     }
     case 'verse': {
@@ -157,7 +157,7 @@ api.remote.onCmd(async (m) => {
     }
   }
 });
-const fromPhone = (label, add) => toast(add ? `Added from the phone: ${label}` : `From the phone: ${label}`);
+const fromPhone = (label, add, who) => toast(add ? `Added from ${who || 'the phone'}: ${label}` : `From ${who || 'the phone'}: ${label}`);
 
 // What the phone asks to fill its Open tab: a search, the library lists, the Bible's books and a chapter.
 const plainText = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -191,6 +191,7 @@ api.remote.onAsk(async (m) => {
       return { title: `${book.name} ${+m.chapter}`, trans: (S.trans || '').toUpperCase(), chapters: book.chapters.length, verses: ch.map((text, i) => ({ v: i + 1, text })).filter((x) => x.text) };
     }
   }
+  if (/^team/.test(m.q || '') && self.teamAnswer) return self.teamAnswer(m); // a second computer (team-link.js)
   return {};
 });
 

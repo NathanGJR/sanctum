@@ -27,27 +27,56 @@
   // Updates are applied in order; a new slide font is loaded before its first slide is drawn.
   let queue = Promise.resolve();
   let fontKey = '';
-  const events = new EventSource('/events');
-  events.onmessage = (e) => {
-    const p = JSON.parse(e.data);
-    queue = queue.then(async () => {
-      const st = (p.state && p.state.style) || {};
-      const key = [st.fontFamily, st.fontWeight, st.italic].join('|');
-      if (key !== fontKey) {
-        fontKey = key;
-        await Promise.race([Render.preloadFonts([st]), new Promise((r) => setTimeout(r, 500))]);
-      }
-      if (full) view.update(p.state || {}, p.settings || {});
-      else view.update(p);
-      window.__applied = Date.now();
+  // The connection looks after itself, so the vMix input never needs setting up again: it connects again when
+  // Sanctum restarts, when the laptop wakes up or the Wi-Fi comes back, and reloads after Sanctum is updated.
+  // While it is away, the last picture stays.
+  let events = null;
+  let lastBeat = Date.now();
+  let version = null;
+  const beat = () => (lastBeat = Date.now());
+  function connect() {
+    if (events) events.close();
+    beat();
+    events = new EventSource('/events');
+    events.onmessage = (e) => {
+      beat();
+      const p = JSON.parse(e.data);
+      queue = queue.then(async () => {
+        const st = (p.state && p.state.style) || {};
+        const key = [st.fontFamily, st.fontWeight, st.italic].join('|');
+        if (key !== fontKey) {
+          fontKey = key;
+          await Promise.race([Render.preloadFonts([st]), new Promise((r) => setTimeout(r, 500))]);
+        }
+        if (full) view.update(p.state || {}, p.settings || {});
+        else view.update(p);
+        window.__applied = Date.now();
+      });
+    };
+    events.addEventListener('time', (e) => {
+      beat();
+      const info = JSON.parse(e.data);
+      if (!full) return view.syncVideo(info);
+      const v = view.video;
+      if (v && Math.abs(v.currentTime - info.t) > 0.4) v.currentTime = info.t;
     });
-  };
-  events.addEventListener('time', (e) => {
-    const info = JSON.parse(e.data);
-    if (!full) return view.syncVideo(info);
-    const v = view.video;
-    if (v && Math.abs(v.currentTime - info.t) > 0.4) v.currentTime = info.t;
-  });
+    events.addEventListener('ping', beat);
+    events.addEventListener('hello', (e) => {
+      beat();
+      const v = JSON.parse(e.data).v;
+      if (version && v && v !== version) return location.reload(); // Sanctum was updated: load its new page
+      version = v;
+    });
+    events.onerror = () => {
+      if (events.readyState === EventSource.CLOSED) setTimeout(connect, 2000); // refused: try again
+    };
+    window.__connections = (window.__connections || 0) + 1;
+  }
+  connect();
+  // No word for 40 seconds (the server pings every 15): the connection is dead even if it looks open.
+  setInterval(() => {
+    if (Date.now() - lastBeat > 40000) connect();
+  }, 5000);
   window.addEventListener('resize', () => Render.rescaleAll());
 </script>
 </body>

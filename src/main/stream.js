@@ -4,6 +4,8 @@
 //   http://<this computer>:<port>/full     — an exact copy of the projector
 //   http://<this computer>:<port>/remote  — the phone remote for preachers (needs the PIN from Settings)
 //   http://<this computer>:<port>/stage   — the stage display: the words now and next, for the band and the preacher
+//   http://<this computer>:<port>/team/…  — a second computer running Sanctum (same PIN as the phone remote): it sends
+//                                            its slide shows and their pictures here, and puts up names and slides
 // Changes are pushed the moment they happen (Server-Sent Events), so the stream never lags the projector.
 const http = require('http');
 const fs = require('fs');
@@ -11,6 +13,13 @@ const path = require('path');
 const os = require('os');
 
 const APP_ROOT = path.join(__dirname, '..', '..');
+const VERSION = (() => {
+  try {
+    return require(path.join(APP_ROOT, 'package.json')).version;
+  } catch {
+    return '';
+  }
+})();
 const PUBLIC = ['/src/renderer/', '/src/shared/', '/node_modules/@fontsource/'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -66,6 +75,13 @@ function lanAddresses() {
   }
   return out;
 }
+/** This computer's name on the network. Unlike the number address, it stays the same when the router restarts. */
+function computerName() {
+  const h = String(os.hostname() || '').trim();
+  if (!h || h === 'localhost') return '';
+  if (process.platform === 'win32') return h; // Windows computers find each other by name
+  return /\.local$/i.test(h) ? h : h.replace(/\..*$/, '') + '.local'; // Macs: Bonjour
+}
 function status() {
   const hosts = server ? lanAddresses() : [];
   return {
@@ -78,6 +94,7 @@ function status() {
     error: lastError,
     hosts,
     host: hosts[0] || 'localhost',
+    name: server ? computerName() : '',
   };
 }
 const notify = () => onStatus(status());
@@ -210,6 +227,89 @@ function handleRemote(req, res, p, url) {
   res.end('not found');
 }
 
+// ---------------------------------------------------------------- a second computer (Sanctum as a helper)
+const TEAM_FILE = /^(media|slides)\/[A-Za-z0-9_\-./]+$/;
+/** A file a second computer may add: in the library's media or slides folders, never outside them. */
+function teamPath(rel) {
+  rel = String(rel || '');
+  if (!TEAM_FILE.test(rel) || rel.includes('..')) return null;
+  return inside(dataRoot, rel);
+}
+function readJson(req, max, cb) {
+  let body = '';
+  let big = false;
+  req.on('data', (c) => {
+    body += c;
+    if (body.length > max) {
+      big = true;
+      req.destroy();
+    }
+  });
+  req.on('end', () => {
+    if (big) return;
+    let msg;
+    try {
+      msg = JSON.parse(body || '{}');
+    } catch {
+      msg = null;
+    }
+    cb(msg);
+  });
+}
+function handleTeam(req, res, p, url) {
+  // "Is Sanctum here?" — asked while a second computer looks for this one, so it needs no PIN (and a wrong one is not counted)
+  if (p === '/team/ping') return json(res, 200, { sanctum: true, name: os.hostname().replace(/\.local$/i, ''), remote: !!remote.pin() });
+  const bad = pinProblem(req, req.headers['x-pin']);
+  if (bad) {
+    req.resume();
+    return json(res, bad[0], { error: bad[1] });
+  }
+  if (p === '/team/hello') return json(res, 200, { ok: true, name: os.hostname().replace(/\.local$/i, ''), version: VERSION });
+  // Which of these files the main computer does not have yet
+  if (p === '/team/has' && req.method === 'POST')
+    return readJson(req, 512 * 1024, (msg) => {
+      const paths = Array.isArray(msg?.paths) ? msg.paths.slice(0, 5000) : [];
+      json(res, 200, { missing: paths.filter((rel) => teamPath(rel) && !fs.existsSync(teamPath(rel))) });
+    });
+  // One file (a picture, a video, a slide): written once, never over a file that is already there
+  if (p === '/team/file' && req.method === 'PUT') {
+    const full = teamPath(url.searchParams.get('path'));
+    if (!full) {
+      req.resume();
+      return json(res, 400, { error: 'bad path' });
+    }
+    if (fs.existsSync(full)) {
+      req.resume();
+      return json(res, 200, { ok: true, had: true });
+    }
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    const tmp = full + '.part-' + process.pid + '-' + Date.now();
+    const out = fs.createWriteStream(tmp);
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 4 * 1024 ** 3) req.destroy(); // 4 GB is enough for any video
+    });
+    req.pipe(out);
+    out.on('finish', () => {
+      fs.rename(tmp, full, (err) => (err ? json(res, 500, { error: err.message }) : json(res, 200, { ok: true })));
+    });
+    req.on('aborted', () => fs.rm(tmp, { force: true }, () => {}));
+    out.on('error', (e) => json(res, 500, { error: e.message }));
+    return;
+  }
+  // A slide show (or a photo or video) for the library, and a name for the captions: the console answers
+  if ((p === '/team/pres' || p === '/team/media' || p === '/team/person') && req.method === 'POST')
+    return readJson(req, 16 * 1024 * 1024, async (msg) => {
+      if (!msg) return json(res, 400, { error: 'bad request' });
+      const answer = await remote.onAsk({ ...msg, q: { '/team/pres': 'teamPres', '/team/media': 'teamMedia', '/team/person': 'teamPerson' }[p] });
+      if (answer == null) return json(res, 503, { error: 'Sanctum is busy. Try again.' });
+      json(res, 200, answer);
+    });
+  res.writeHead(404);
+  res.end('not found');
+}
+
 const STAGE_OFF = 'The stage display is switched off in Sanctum (Settings → Stage display).';
 /** Which stage screen this is: an id it keeps on the device, and the name it was given behind its gear. */
 function stageScreenOf(url) {
@@ -266,6 +366,7 @@ function handle(req, res) {
   const p = decodeURIComponent(url.pathname);
   if (p === '/remote' || p.startsWith('/remote/')) return handleRemote(req, res, p, url);
   if (p === '/stage' || p.startsWith('/stage/')) return handleStage(req, res, p, url);
+  if (p.startsWith('/team/')) return handleTeam(req, res, p, url);
   if (p === '/' || p === '/overlay' || p === '/full') {
     const mode = p === '/full' ? 'full' : 'overlay';
     res.writeHead(302, { Location: `/src/renderer/stream.html?mode=${mode}${url.search ? '&' + url.search.slice(1) : ''}` });
@@ -276,6 +377,8 @@ function handle(req, res) {
     req.socket.setTimeout(0);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
     res.write('retry: 1000\n\n');
+    // The overlay reloads itself when Sanctum has been updated, so vMix always runs the new version's page.
+    res.write(`event: hello\ndata: ${JSON.stringify({ v: VERSION })}\n\n`);
     if (payload) res.write(`data: ${JSON.stringify(payload)}\n\n`);
     clients.add(res);
     notify();
@@ -387,8 +490,10 @@ function sendTime(info) {
   for (const c of clients) c.write(msg);
 }
 // Keeps the connection alive through routers and proxies that drop idle connections.
+// The overlay listens for this one, and connects again if it stops coming (a laptop that slept, Wi-Fi that dropped).
 setInterval(() => {
-  for (const c of [...clients, ...remotes, ...stages]) c.write(': ping\n\n');
+  for (const c of clients) c.write('event: ping\ndata: 1\n\n');
+  for (const c of [...remotes, ...stages]) c.write(': ping\n\n');
 }, 15000).unref();
 
 module.exports = { init, start, stop, status, broadcast, sendTime, remoteState, dropRemotes, stageState, dropStages };

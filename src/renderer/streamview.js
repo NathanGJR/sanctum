@@ -199,7 +199,7 @@
         );
       }
 
-      const pk = mode === 'pip' ? JSON.stringify([c.kind, c.file, c.loop, c.kind === 'design' ? c.doc : null, cfg.corner, cfg.pipSize]) : null;
+      const pk = mode === 'pip' ? JSON.stringify([c.kind, c.file, c.kind === 'design' ? c.doc : null, cfg.corner, cfg.pipSize]) : null; // looping on or off keeps the video playing
       if (pk !== this.pipKey) {
         this.pipKey = pk;
         this.pipVideo = null;
@@ -232,6 +232,14 @@
             }),
           ms
         );
+      }
+      if (this.pipVideo && c && this.pipVideo.loop !== !!c.loop) {
+        const over = this.pipVideo.ended; // (a looping video never counts as ended, so ask first)
+        this.pipVideo.loop = !!c.loop;
+        if (this.pipVideo.loop && over) {
+          this.pipVideo.currentTime = 0;
+          this.pipVideo.play().catch(() => {});
+        }
       }
       this.updateStrap(payload && payload.strap, cfg, mode, ms, st.accent);
     }

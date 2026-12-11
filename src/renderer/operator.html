@@ -20,6 +20,7 @@
   <button id="topSearch" class="top-search" title="Search songs, lyrics and Bible verses (Ctrl+K)"><i data-icon="search"></i><span>Search songs, lyrics, verses…</span><kbd id="kbdSearch">Ctrl+K</kbd></button>
   <div class="spacer"></div>
   <button id="btnListen" class="tb-btn listen-btn" title="Listen for Bible verses (Ctrl+L) — say “John three sixteen”"><i data-icon="mic"></i><span class="lbl">Listen</span></button>
+  <button id="btnTeam" class="tb-btn team-btn hidden" title="The main computer this one helps"><span class="led"></span><span class="tb-txt">Main computer</span></button>
   <button id="btnHub" class="tb-btn hub-btn"><i data-icon="inbox"></i><span class="tb-txt">Hub</span><span class="hub-count" id="hubCount"></span></button>
   <button id="btnStage" class="tb-btn stage-btn hidden"><i data-icon="message"></i><span class="tb-txt">Stage message</span></button>
   <button id="btnQuick" class="tb-btn" title="Make a slide right now (Ctrl+Shift+N)"><i data-icon="type"></i><span class="tb-txt">Quick slide</span></button>
@@ -67,10 +68,11 @@
     <section class="mode" id="mode-bible">
       <div class="bible-bar">
         <div class="versions" id="bVersions"></div>
-        <div class="bb-ref"><i data-icon="book"></i><input id="bRef" placeholder="Type a reference — jn 3 16" spellcheck="false"></div>
+        <div class="bb-ref"><i data-icon="book"></i><input id="bRef" placeholder="Go to a verse — just type: lu 3 16" spellcheck="false" readonly></div>
         <label class="tb-field small">Verses per slide <select id="bPer"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
         <label class="tb-field small" title="Show a second version next to the first">Side by side <select id="bSecond"></select></label>
         <span class="spacer"></span>
+        <button class="btn" id="bHistory" title="Every passage shown, newest first"><i data-icon="clock"></i>History</button>
         <button class="btn" id="bSearchBtn" title="Search words in this book (Ctrl+Shift+F)"><i data-icon="search"></i>Search</button>
         <button class="btn" id="bAdd" title="Add the selected verses to the playlist (Ctrl+Enter)"><i data-icon="plus"></i>Add to playlist</button>
       </div>
@@ -162,6 +164,7 @@
       <div id="videoCtrls" class="video-ctrls hidden">
         <button id="vidToggle" class="mini" title="Play / pause"><i data-icon="pause"></i></button>
         <button id="vidRestart" class="mini" title="Restart"><i data-icon="rotateCcw"></i></button>
+        <button id="vidLoop" class="mini loop-btn" title="Loop this video"><i data-icon="repeat"></i><span>Loop</span></button>
         <input type="range" id="vidSeek" min="0" max="1000" value="0">
         <span id="videoTime">0:00 / 0:00</span>
       </div>
@@ -199,5 +202,7 @@
 <script src="stage-link.js"></script>
 <script src="hub-link.js"></script>
 <script src="song-finder.js"></script>
+<script src="team-link.js"></script>
+<script src="verse-pop.js"></script>
 </body>
 </html>

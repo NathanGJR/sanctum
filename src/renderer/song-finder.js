@@ -122,12 +122,12 @@ function openSongFinder(initial = '') {
   const body = document.createElement('div');
   body.className = 'song-finder';
   body.innerHTML = `
-    <div class="sf-bar"><div class="sf-in">${icon('search')}<input id="sfQ" placeholder="Song name, artist, or both, e.g. Way Maker Sinach" spellcheck="false" value="${esc(initial)}"></div><button class="btn primary" id="sfGo">${icon('globe')}Search online</button></div>
+    <div class="sf-bar"><div class="sf-in">${icon('search')}<input id="sfQ" placeholder="Song name, artist, or a line of the words you remember" spellcheck="false" value="${esc(initial)}"></div><button class="btn primary" id="sfGo">${icon('globe')}Search online</button></div>
     <div class="sf-cols">
-      <div class="sf-results" id="sfList"><div class="sf-empty">Type a song name or an artist, then press Enter.</div></div>
+      <div class="sf-results" id="sfList"><div class="sf-empty">Type a song name, an artist, or a line you remember from the song (“you call me out upon the waters”), then press Enter.</div></div>
       <div class="sf-preview" id="sfPv"><div class="sf-empty">Pick a song to see its words, split into verses and choruses.</div></div>
     </div>
-    <p class="sf-note">${icon('globe')}<span>The words come from LRCLIB, a free lyrics library on the internet, so check them before the service. Showing song words in church needs a licence, such as CCLI.</span></p>`;
+    <p class="sf-note">${icon('globe')}<span>The words come from free libraries on the internet: LRCLIB, Deezer (which also finds a song from a line of its words) and Hymnary.org for hymns. Check them before the service. Showing song words in church needs a licence, such as CCLI.</span></p>`;
   const list = $('#sfList', body);
   const pv = $('#sfPv', body);
   let results = [];
@@ -169,11 +169,16 @@ function openSongFinder(initial = '') {
     if (n !== seq) return;
     results = found;
     if (!results.length) {
-      list.innerHTML = `<div class="sf-empty">No songs with words found for “${esc(q)}”. Try the title and the artist together.</div>`;
+      list.innerHTML = `<div class="sf-empty">No songs with words found for “${esc(q)}”. Try the title and the artist together, or a different line of the words.</div>`;
       pv.innerHTML = '';
       return;
     }
-    list.innerHTML = results.map((r, i) => `<button class="sf-row" data-i="${i}"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.duration ? ' · ' + mmss(r.duration) : ''}</span></button>`).join('');
+    list.innerHTML = results
+      .map(
+        (r, i) =>
+          `<button class="sf-row" data-i="${i}"><b>${esc(r.title)}</b><span>${esc(r.artist)}${r.duration ? ' · ' + mmss(r.duration) : ''}</span><span class="sf-src">${r.byWords ? `<em>has your words</em> · ` : ''}${esc(r.source || 'LRCLIB')}</span></button>`
+      )
+      .join('');
     $$('.sf-row', list).forEach((r) => (r.onclick = () => choose(+r.dataset.i)));
     choose(0);
   };

@@ -100,6 +100,8 @@ const ICONS = {
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
   pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   rotateCcw: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
@@ -490,7 +492,7 @@ async function buildSlides(item) {
     case 'media': {
       const m = mediaById(item.refId);
       if (!m) return [];
-      return [{ label: m.type === 'video' ? 'Video' : 'Photo', content: { kind: m.type, file: m.file, thumb: m.thumb, loop: !!item.loop } }];
+      return [{ label: m.type === 'video' ? 'Video' : 'Photo', content: { kind: m.type, file: m.file, thumb: m.thumb, loop: videoLoops(item) } }];
     }
     case 'presentation': {
       const p = presById(item.refId);
@@ -537,7 +539,7 @@ function itemSub(item) {
       return 'Scripture · ' + (item.translation || S.trans || '').toUpperCase();
     case 'media': {
       const m = mediaById(item.refId);
-      return m?.type === 'video' ? (item.loop ? 'Video · loops' : 'Video') : 'Photo';
+      return m?.type === 'video' ? (videoLoops(item) ? 'Video · loops' : 'Video') : 'Photo';
     }
     case 'presentation': {
       const p = presById(item.refId);
@@ -553,7 +555,7 @@ function itemDetail(item, n) {
     case 'song':
       return [songById(item.refId)?.author, plural(n, 'slide')].filter(Boolean).join(' · ');
     case 'media':
-      return mediaById(item.refId)?.type === 'video' ? (item.loop ? 'Video · loops' : 'Video · plays once') : 'Photo';
+      return mediaById(item.refId)?.type === 'video' ? (videoLoops(item) ? 'Video · loops' : 'Video · plays once') : 'Photo';
     default:
       return plural(n, 'slide');
   }
@@ -932,7 +934,7 @@ function renderService() {
           canHaveBg(item) && { label: 'Background…', icon: 'wallpaper', onClick: () => openItemBgPicker(item, li) },
           item.type === 'song' && { label: 'Edit song', icon: 'edit', onClick: () => openSongEditor(songById(item.refId)) },
           item.type === 'text' && { label: 'Edit text', icon: 'edit', onClick: () => openTextEditor(item) },
-          item.type === 'media' && mediaById(item.refId)?.type === 'video' && { label: item.loop ? 'Stop looping' : 'Loop video', icon: 'rotateCcw', onClick: () => toggleLoop(item) },
+          item.type === 'media' && mediaById(item.refId)?.type === 'video' && { label: 'Loop this video', icon: 'repeat', tick: videoLoops(item), onClick: () => toggleLoop(item) },
           '-',
           { label: 'Remove from playlist', icon: 'trash', danger: true, onClick: () => removeFromService(item) },
         ],
@@ -963,10 +965,33 @@ function renderService() {
 function removeFromService(item) {
   svcEdit((svc) => (svc.items = svc.items.filter((x) => x !== item)));
 }
+/** A video loops when its playlist item says so, otherwise when the video itself does (Media tab → right-click). */
+function videoLoops(item) {
+  if (item?.type !== 'media') return false;
+  return !!(item.loop ?? mediaById(item.refId)?.loop);
+}
 async function toggleLoop(item) {
-  item.loop = !item.loop;
+  item.loop = !videoLoops(item);
   saveLib();
   await refreshAfterSettings();
+}
+/** Media tab: this video loops wherever it is shown (a playlist item can still say otherwise). */
+async function toggleMediaLoop(m) {
+  m.loop = !m.loop;
+  saveLib();
+  toast(m.loop ? `“${m.name}” loops` : `“${m.name}” plays once`);
+  await refreshAfterSettings();
+}
+/** The Loop button by the video controls: the video on screen starts looping (or stops) without starting again. */
+async function toggleLiveLoop() {
+  const item = S.live?.item;
+  if (item?.type !== 'media') return;
+  if (activeService().items.includes(item)) await toggleLoop(item);
+  else {
+    const m = mediaById(item.refId);
+    if (m) await toggleMediaLoop(m);
+  }
+  renderLiveInfo();
 }
 function handleServiceDrop(e, targetIdx) {
   const lib = e.dataTransfer.getData('text/x-lib');
@@ -1709,6 +1734,7 @@ function markBible() {
 function followBible() {
   const s = liveBibleSlide();
   if (!s) return;
+  self.recordBibleHistory?.(s, S.live.item.translation || S.trans); // Bible tab → History
   const moved = s.book !== BV.book || s.chapter !== BV.chapter;
   BV.book = s.book;
   BV.chapter = s.chapter;
@@ -1771,25 +1797,14 @@ function copyVerses() {
   navigator.clipboard.writeText(vs.map((v) => `${v} ${ch[v - 1] || ''}`).join(' ') + `\n${bibleSelRef()} (${S.trans.toUpperCase()})`);
   toast('Copied');
 }
-// reference box: "jn 3 16" moves the Bible to that verse; Enter projects it; Ctrl+Enter adds it to the playlist
-let refTimer;
-$('#bRef').oninput = () => {
-  clearTimeout(refTimer);
-  refTimer = setTimeout(() => {
-    const ok = navBibleTo($('#bRef').value);
-    $('#bRef').style.borderColor = !$('#bRef').value.trim() || ok ? '' : '#a8323b';
-    if (ok && $('#bRef').value.trim()) cueVerse(); // the Preview follows the typing; Enter shows it
-  }, 120);
-};
-$('#bRef').onkeydown = async (e) => {
-  if (e.key === 'Escape') return e.target.blur();
-  if (e.key !== 'Enter') return;
+// the reference box opens the Go to a verse pop-up
+$('#bRef').onmousedown = (e) => {
   e.preventDefault();
-  clearTimeout(refTimer);
-  if (!navBibleTo(e.target.value)) return toast('Could not find that reference', true);
-  e.target.blur();
-  if (e.metaKey || e.ctrlKey || e.shiftKey) return addBibleSelection();
-  await projectVerse(BV.cursor);
+  openVersePop();
+};
+$('#bRef').onfocus = () => {
+  $('#bRef').blur();
+  openVersePop();
 };
 $('#bAdd').onclick = addBibleSelection;
 $('#bPer').onchange = (e) => setSetting({ versesPerSlide: +e.target.value });
@@ -2197,6 +2212,11 @@ function renderLiveInfo() {
   $('#liveBgChange').disabled = !!bgItem && !canHaveBg(bgItem);
   const isVideo = l && l.slides[l.index]?.content.kind === 'video';
   $('#videoCtrls').classList.toggle('hidden', !isVideo);
+  if (isVideo) {
+    const on = !!l.slides[l.index].content.loop;
+    $('#vidLoop').classList.toggle('on', on);
+    $('#vidLoop').title = on ? 'Looping — click to play it once' : 'Loop this video';
+  }
   renderStreamRow();
 }
 // ---------------------------------------------------------------- live stream (vMix / OBS)
@@ -2290,9 +2310,20 @@ function renderStreamBtn() {
 api.stream.onStatus((st) => {
   S.stream = st;
   renderStreamBtn();
+  watchStreamAddress(st);
   if ($('#rState')) settingsRefresh?.();
 });
 $('#btnStream').onclick = () => openSettings('stream');
+/** The number address vMix uses changed (the router gave this computer a new one): say so, once. */
+function watchStreamAddress(st) {
+  if (!st?.running || !S.settings.stream?.enabled || !st.hosts?.length) return;
+  const was = S.settings.streamHost;
+  if (was === st.hosts[0]) return;
+  S.settings.streamHost = st.hosts[0];
+  saveSettings();
+  if (was && !st.hosts.includes(was) && !st.clients)
+    toast(`This computer's network address changed to ${st.hosts[0]}. Update the overlay address in vMix, or use the address by name in Settings → Live stream: it never changes.`, true, 12000);
+}
 $('#liveBgChange').onclick = (e) => {
   const item = S.live?.item;
   if (item && canHaveBg(item)) return openItemBgPicker(item, e.currentTarget);
@@ -2316,6 +2347,7 @@ api.video.onTime(({ t, d, paused }) => {
 });
 $('#vidToggle').onclick = () => api.video.control({ action: 'toggle' });
 $('#vidRestart').onclick = () => api.video.control({ action: 'restart' });
+$('#vidLoop').onclick = toggleLiveLoop;
 $('#vidSeek').oninput = () => (seeking = true);
 $('#vidSeek').onchange = (e) => {
   seeking = false;
@@ -2867,7 +2899,7 @@ function renderMedia() {
     const uses = [normBgRef(songT.bg) === ref && 'Songs theme', normBgRef(bibleT.bg) === ref && 'Scripture theme', normBgRef(S.settings.wallpaper) === ref && 'Wallpaper'].filter(Boolean);
     const fname = showFolder && m.folder && folderById(m.folder) ? folderById(m.folder).name : '';
     card.innerHTML =
-      `<div class="thumb">${mediaThumb(m)}${m.type === 'video' ? `<span class="vbadge">${icon('play')}</span>` : ''}<div class="uses">${uses.map((u) => `<span>${u}</span>`).join('')}</div></div>` +
+      `<div class="thumb">${mediaThumb(m)}${m.type === 'video' ? `<span class="vbadge${m.loop ? ' loops' : ''}" title="${m.loop ? 'Loops' : 'Video'}">${icon(m.loop ? 'repeat' : 'play')}</span>` : ''}<div class="uses">${uses.map((u) => `<span>${u}</span>`).join('')}</div></div>` +
       `<div class="cap"><span>${esc(m.name)}</span>${fname ? `<span class="kind fold">${icon('folder')}${esc(fname)}</span>` : `<span class="kind">${m.type === 'video' ? 'video' : 'photo'}</span>`}</div>`;
     card.onclick = (e) => {
       if (e.metaKey || e.ctrlKey) {
@@ -2981,6 +3013,8 @@ function mediaMenu(m, at) {
       { label: 'Add to playlist', icon: 'plus', onClick: () => addToService({ type: 'media', refId: m.id }) },
       { label: 'Move to folder…', icon: 'folder', onClick: () => moveToFolderMenu([m.id], at) },
       { label: 'Rename…', icon: 'edit', onClick: () => prompt2('Rename', m.name, (name) => ((m.name = name), saveLib(), renderMedia(), renderService())) },
+      m.type === 'video' && { label: 'Loop this video', icon: 'repeat', tick: !!m.loop, onClick: () => toggleMediaLoop(m) },
+      ...teamMenu({ type: 'media', refId: m.id }),
       '-',
       target && { label: `Background for “${itemTitle(target)}”`, icon: 'wallpaper', tick: ownBgRef(target) === ref, onClick: () => setItemBg(target, ownBgRef(target) === ref ? '' : ref) },
       { label: `Background of the songs theme (${songT.name})`, icon: 'music', tick: normBgRef(songT.bg) === ref, onClick: () => setThemeBg(songT, normBgRef(songT.bg) === ref) },
@@ -3087,6 +3121,7 @@ function renderPres() {
           design && { label: 'Edit slides', icon: 'edit', onClick: () => select(item, 'library').then(() => openSlideMaker(p, 0)) },
           { label: 'Rename…', icon: 'edit', onClick: () => prompt2('Rename', p.name, (n) => ((p.name = n), saveLib(), renderPres(), renderPresHead(), renderService())) },
           design && { label: 'Duplicate', icon: 'copy', onClick: () => duplicatePres(p) },
+          ...teamMenu(item),
           p.source && /\.(pptx|ppsx|potx)$/i.test(p.source) && { label: 'Import again as pictures (exact look)', icon: 'image', onClick: () => importPresentation(p.source, { pictures: true }) },
           '-',
           { label: 'Delete', icon: 'trash', danger: true, onClick: () => deletePres(p) },
@@ -3233,7 +3268,7 @@ api.screens.onChanged(renderDisplays);
 let catalogCache = null;
 let settingsTab = 'general';
 function openSettings(tab = settingsTab) {
-  if (!['general', 'stream', 'names', 'remote', 'stage', 'hub', 'voice', 'bible', 'keys', 'data', 'updates'].includes(tab)) tab = 'general';
+  if (!['general', 'stream', 'names', 'remote', ...(api.team ? ['team'] : []), 'stage', 'hub', 'voice', 'bible', 'keys', 'data', 'updates'].includes(tab)) tab = 'general';
   const body = document.createElement('div');
   body.className = 'settings';
   body.innerHTML = `<nav>
@@ -3241,6 +3276,7 @@ function openSettings(tab = settingsTab) {
       <button data-t="stream">${icon('stream')}Live stream (vMix)</button>
       <button data-t="names">${icon('user')}Names</button>
       <button data-t="remote">${icon('smartphone')}Phone remote</button>
+      ${api.team ? `<button data-t="team">${icon('computer')}Second computer</button>` : ''}
       <button data-t="stage">${icon('monitor')}Stage display</button>
       <button data-t="hub">${icon('inbox')}Hub</button>
       <button data-t="voice">${icon('mic')}Voice</button>
@@ -3256,7 +3292,7 @@ function openSettings(tab = settingsTab) {
     settingsRefresh = null;
     $$('[data-t]', body).forEach((b) => b.classList.toggle('active', b.dataset.t === t));
     pane.scrollTop = 0;
-    ({ general: paneGeneral, stream: paneStream, names: paneNames, remote: paneRemote, stage: paneStage, hub: paneHub, voice: paneVoice, bible: paneBible, keys: paneKeys, data: paneData, updates: paneUpdates })[t](pane);
+    ({ general: paneGeneral, stream: paneStream, names: paneNames, remote: paneRemote, team: paneTeam, stage: paneStage, hub: paneHub, voice: paneVoice, bible: paneBible, keys: paneKeys, data: paneData, updates: paneUpdates })[t](pane);
   };
   $$('[data-t]', body).forEach((b) => (b.onclick = () => nav(b.dataset.t)));
   nav(tab);
@@ -3493,7 +3529,10 @@ function renderStreamStatus() {
   }
   const hosts = st.hosts.length ? st.hosts : ['localhost'];
   const rows = [...hosts.slice(0, 3).map((h) => ['Overlay' + (hosts.length > 1 ? ` (${h})` : ''), `http://${h}:${st.port}/overlay`]), ['Projector copy', `http://${hosts[0]}:${st.port}/full`]];
-  urls.innerHTML = rows.map(([what, url]) => `<div class="url-row"><span class="what">${esc(what)}</span><code>${esc(url)}</code><button class="btn" data-copy="${esc(url)}">${icon('copy')}Copy</button></div>`).join('');
+  if (st.name) rows.push(['Overlay, by name', `http://${st.name}:${st.port}/overlay`], ['Projector copy, by name', `http://${st.name}:${st.port}/full`]);
+  urls.innerHTML =
+    rows.map(([what, url]) => `<div class="url-row"><span class="what">${esc(what)}</span><code>${esc(url)}</code><button class="btn" data-copy="${esc(url)}">${icon('copy')}Copy</button></div>`).join('') +
+    (st.name ? `<p class="lead" style="margin:6px 0 0">The number address can change when the router restarts, and then vMix goes blank. The <b>by name</b> address stays the same, so once it works in vMix you never need to change it again. Always start it with <b>http://</b>, not https://.</p>` : '');
   $$('[data-copy]', urls).forEach(
     (b) =>
       (b.onclick = () => {
@@ -3573,14 +3612,21 @@ function paneBible(p) {
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b>Download</b><span class="spacer"></span><input id="catFilter" placeholder="Find a version or language" style="width:260px"><button class="btn" id="btnImportBible">${icon('upload')}Import file…</button></div>
     <div class="catalog" id="catList"><div class="empty">Loading the list…</div></div>`;
   $('#btnImportBible', p).onclick = async () => {
+    const b = $('#btnImportBible', p);
     try {
-      const meta = await api.bible.import();
-      if (meta) {
-        await reloadInstalled();
-        toast(`Imported ${meta.name}`);
-      }
+      b.disabled = true;
+      const r = await api.bible.import();
+      if (!r) return;
+      const { imported = [], failed = [] } = r;
+      if (imported.length) await reloadInstalled();
+      const ok = imported.length === 1 ? `Imported ${imported[0].name}` : imported.length ? `Imported ${imported.length} Bibles` : '';
+      const bad = failed.length ? `Couldn't import ${failed.map((f) => f.file).join(', ')}: ${failed[0].error}` : '';
+      if (bad) toast(ok ? `${ok}. ${bad}` : bad, true, 9000);
+      else toast(ok);
     } catch (e) {
       toast(cleanErr(e), true, 7000);
+    } finally {
+      b.disabled = false;
     }
   };
   $('#catFilter', p).oninput = renderCatalog;
@@ -3678,7 +3724,8 @@ const SHORTCUTS = [
   [`${MODK}L`, 'Listen: say a verse (“John three sixteen”) and it opens'],
   [`${MODK}Shift+N`, 'Quick slide: type, then ⌘/Ctrl+Enter shows it'],
   ['Bible tab', null],
-  ['Type a book name', 'Jump to it — e.g. jn 3 16, then Enter to project'],
+  ['Type a book name', 'A pop-up opens: lu picks Luke, then it asks for the chapter and the verse. Enter shows it, Esc closes it and nothing changes'],
+  [`${MODK}G`, 'Go to a verse (the same pop-up, from any tab)'],
   ['B', 'Change the Bible version'],
   ['Shift / Ctrl + click', 'Select several verses'],
   [`${MODK}Enter`, 'Add the selected verses to the playlist'],
@@ -4343,10 +4390,7 @@ $('#vbShow').onclick = async () => {
 // ---------------------------------------------------------------- menu commands & keyboard
 function findSong() {
   closeModal();
-  if (S.mode === 'bible') {
-    $('#bRef').focus();
-    return $('#bRef').select();
-  }
+  if (S.mode === 'bible') return openVersePop();
   setMode('songs');
   $('#songSearch').focus();
   $('#songSearch').select();
@@ -4354,6 +4398,7 @@ function findSong() {
 // Function keys come from the menu (so they work wherever the focus is); see main.js.
 const COMMANDS = {
   findSongOnline: () => openSongFinder(),
+  gotoVerse: () => (setMode('bible'), openVersePop()),
   start: () => startPresentation(false),
   startFirst: () => startPresentation(true),
   wallpaper: toggleWall,
@@ -4405,7 +4450,7 @@ function runCommand(name) {
 api.onCommand(runCommand);
 
 document.addEventListener('keydown', async (e) => {
-  if ($('#paletteBack')) return;
+  if ($('#paletteBack') || $('#versePopBack')) return;
   if (popOpen()) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -4491,10 +4536,7 @@ document.addEventListener('keydown', async (e) => {
     if (e.key === 'b' || e.key === 'B') return cycleVersion();
     if (e.key.length === 1 && /[\p{L}\p{N}]/u.test(e.key)) {
       e.preventDefault();
-      const inp = $('#bRef');
-      inp.value = e.key;
-      inp.focus();
-      inp.dispatchEvent(new Event('input'));
+      openVersePop(e.key); // a pop-up asks for the book, then the chapter, then the verse
     }
     return;
   }
@@ -4553,6 +4595,7 @@ function renderAll() {
   S.outputOpen = await api.output.isOpen();
   S.stream = await api.stream.status();
   renderStreamBtn();
+  setTimeout(() => watchStreamAddress(S.stream), 4000);
   renderVoice();
   renderOutputBtn();
   await renderDisplays();

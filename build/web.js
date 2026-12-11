@@ -78,7 +78,7 @@ async function main() {
 
   // ---- the app's own pages and scripts
   const R = (f) => read(path.join(SRC, 'renderer', f));
-  for (const f of ['operator.js', 'importers.js', 'pptx-import.js', 'slide-editor.js', 'remote-link.js', 'stage-link.js', 'hub-link.js', 'song-finder.js', 'streamview.js', 'stage.css']) write(f, R(f));
+  for (const f of ['operator.js', 'importers.js', 'pptx-import.js', 'slide-editor.js', 'remote-link.js', 'stage-link.js', 'hub-link.js', 'song-finder.js', 'team-link.js', 'verse-pop.js', 'streamview.js', 'stage.css']) write(f, R(f));
   for (const f of ['books.js', 'streamlayout.js']) write('shared/' + f, read(path.join(SRC, 'shared', f)));
 
   // photos and videos: from this browser's storage instead of the app's sanctum:// files
@@ -129,7 +129,7 @@ async function main() {
     'operator.html title'
   );
   html = swap(html, '<link rel="stylesheet" href="operator.css">', '<link rel="stylesheet" href="operator.css">\n<link rel="stylesheet" href="web.css">\n<script src="web-defaults.js"></script>\n<script src="web-api.js"></script>', 'operator.html styles');
-  html = swap(html, '<script src="song-finder.js"></script>', '<script src="song-finder.js"></script>\n<script src="web-after.js"></script>', 'operator.html scripts');
+  html = swap(html, '<script src="verse-pop.js"></script>', '<script src="verse-pop.js"></script>\n<script src="web-after.js"></script>', 'operator.html scripts');
   write('index.html', html);
 
   // the projector page

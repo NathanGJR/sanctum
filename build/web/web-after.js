@@ -56,18 +56,6 @@
       return nav.apply(this, arguments);
     };
   }
-  const refBox = $('#bRef');
-  const refKey = refBox?.onkeydown;
-  if (refKey)
-    refBox.onkeydown = function (e) {
-      const r = e.key === 'Enter' && parseRef(refBox.value);
-      if (r && bibleNow() && !has(r.book, r.chapter)) {
-        e.preventDefault();
-        return toast(notHere, true);
-      }
-      return refKey.call(this, e);
-    };
-
   // PowerPoint, Keynote and PDF are read by the desktop app (and its converters).
   if (typeof importPresentation === 'function')
     window.importPresentation = async (file) => file && toast('Importing PowerPoint, Keynote or PDF needs the Sanctum app on a computer. New slides work here.', true);

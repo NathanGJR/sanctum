@@ -718,7 +718,9 @@
       if (bg) this.dimLayer.style.background = dimCss(bg, st);
 
       // Content layer
-      const key = c ? JSON.stringify([c, state.clearText, st]) : null;
+      // A video is the same video while its file is: turning looping on or off (or its picture in the lists
+      // arriving) keeps it playing; it is not started again.
+      const key = c ? JSON.stringify([c.kind === 'video' ? { kind: c.kind, file: c.file } : c, state.clearText, st]) : null;
       if (key !== this.contentKey) {
         this.contentKey = key;
         let media = null;
@@ -762,6 +764,14 @@
         if (design) {
           this.rescale();
           design.fit();
+        }
+      }
+      if (this.video && c && c.kind === 'video' && this.video.loop !== !!c.loop) {
+        const over = this.video.ended; // (a looping video never counts as ended, so ask first)
+        this.video.loop = !!c.loop;
+        if (this.video.loop && over) {
+          this.video.currentTime = 0;
+          this.video.play().catch(() => {});
         }
       }
 

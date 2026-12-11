@@ -200,6 +200,22 @@ app.whenReady().then(async () => {
     await wait(250);
     return js(`$(${JSON.stringify(sel)}).value`);
   };
+  // Go to a verse: the pop-up, with real keys ("jn 3 16"), then Enter shows it
+  const typeKeys = async (text) => {
+    for (const ch of text) {
+      op.webContents.sendInputEvent({ type: 'keyDown', keyCode: ch });
+      op.webContents.sendInputEvent({ type: 'char', keyCode: ch });
+      op.webContents.sendInputEvent({ type: 'keyUp', keyCode: ch });
+      await wait(40);
+    }
+    await wait(200);
+  };
+  const gotoVerse = async (text) => {
+    await js(`openVersePop()`);
+    await wait(200);
+    await typeKeys(text);
+    await key('Return');
+  };
   const cmd = async (name, ms = 700) => {
     await js(`runCommand(${JSON.stringify(name)})`);
     await wait(ms);
@@ -237,23 +253,35 @@ app.whenReady().then(async () => {
     // ---- Bible tab: type a reference Holyrics-style, Enter projects, → goes on verse by verse
     await cmd('mode:bible');
     await shot(op, '02-bible-tab');
-    await key('j');
-    await js(`$('#bRef').value='jn 3 16'; $('#bRef').dispatchEvent(new Event('input'))`);
-    await wait(500);
-    await js(`$('#bRef').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}))`);
+    await key('j'); // a letter in the Bible tab opens the Go to a verse pop-up
+    check('a letter opens the Go to a verse pop-up', (await js(`[!!$('#versePopBack'), $('#vpIn').value].join()`)) === 'true,j');
+    await typeKeys('n 3 16');
+    await key('Return');
     await wait(1200);
     let f = await liveFooter();
     check('typing "jn 3 16" + Enter projects John 3:16', f === 'John 3:16 (KJV)', f);
-    // Real keys, with no pause before Enter: only the typed verse goes up (not the Preview's older one), and
-    // Escape leaves the reference box without clearing the screen.
-    await key('j');
-    await js(`$('#bRef').value='rom 8 28'; $('#bRef').dispatchEvent(new Event('input'))`);
-    await key('Return');
+    check('…and the pop-up closes', (await js(`!$('#versePopBack')`)) === true);
+    // "lu" is Luke; "3" is a whole chapter number for Luke (24 chapters), so it asks for the verse straight away
+    await js(`openVersePop()`);
+    await typeKeys('lu');
+    let vp = await js(`[VP.stage, bookName(VP.book)].join()`);
+    check('"lu" picks Luke and asks for the chapter', vp === 'chapter,Luke', vp);
+    await typeKeys('3');
+    vp = await js(`[VP.stage, VP.chap].join()`);
+    check('"3" picks chapter 3 and asks for the verse', vp === 'verse,3', vp);
+    // Escape closes it and nothing changes: the screen and the Bible tab stay as they were
+    const vpBefore = await js(`[S.live ? S.live.slides[S.live.index].content.footer : '', BV.book, BV.chapter].join('|')`);
+    await typeKeys('5');
+    await key('Escape');
+    const vpAfter = await js(`[S.live ? S.live.slides[S.live.index].content.footer : '', BV.book, BV.chapter].join('|')`);
+    check('Escape closes the pop-up and changes nothing', vpBefore === vpAfter && (await js(`!$('#versePopBack')`)) === true, `${vpBefore} → ${vpAfter}`);
+    // Real keys, with no pause before Enter: only the typed verse goes up
+    await gotoVerse('rom 8 28');
     await wait(900);
     f = await liveFooter();
     check('Enter straight after typing shows that verse', f === 'Romans 8:28 (KJV)', f);
-    await key('j');
-    await key('Escape');
+    f = await js(`bibleHistory().slice(0, 2).map(histRef).join(' / ')`);
+    check('the passages shown are in the history, newest first', f === 'Romans 8:28 / John 3:16', f);
     f = await liveFooter();
     check('…and Escape in the box leaves the screen alone', f === 'Romans 8:28 (KJV)', f);
     await js(`navBibleTo('jn 3 16'); projectVerse(16)`);
@@ -633,9 +661,8 @@ app.whenReady().then(async () => {
     check('words can take the left side at 40%', /^40% wide at 0% \|/.test(f || ''), f);
     check('…and the camera follows to the right', lastV('SetCrop') === '0.2000,0,0.8000,1' && lastV('SetPanX') === '0.4000', `${lastV('SetCrop')} / ${lastV('SetPanX')}`);
     await shot(vmix, '31-stream-lyrics-left');
-    await js(`setMode('bible'); $('#bRef').value='ps 23 1'; $('#bRef').dispatchEvent(new Event('input'))`);
-    await wait(400);
-    await js(`$('#bRef').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}))`);
+    await js(`setMode('bible')`);
+    await gotoVerse('ps 23 1');
     await wait(1400);
     f = await vJs(`[!!document.querySelector('.sv-lower .verse-body'), !document.querySelector('.sv-side:not(.out)')].join()`);
     check('scripture goes back to a lower third over the full camera', f === 'true,true' && lastV('SetCrop') === '0.0000,0,1.0000,1' && lastV('SetPanX') === '0.0000', `${f} — ${lastV('SetCrop')} / ${lastV('SetPanX')}`);
@@ -798,9 +825,8 @@ app.whenReady().then(async () => {
     await js(`closePop(); toggleStrap('p1')`);
     await wait(900);
     check('the caption goes away again', (await vJs(`!document.querySelector('.sv-strap:not(.out)')`)) === true);
-    await js(`setMode('bible'); $('#bRef').value='jn 3 16'; $('#bRef').dispatchEvent(new Event('input'))`);
-    await wait(400);
-    await js(`$('#bRef').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter'}))`);
+    await js(`setMode('bible')`);
+    await gotoVerse('jn 3 16');
     await wait(1300);
     await shot(vmix, '46-stream-verse-lower-third');
 

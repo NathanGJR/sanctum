@@ -2,10 +2,13 @@
 const { app, BrowserWindow, ipcMain, dialog, screen, protocol, net, Menu, shell, session, systemPreferences, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
+const { Readable } = require('stream');
 const store = require('./store');
 const bible = require('./bible');
+const team = require('./team');
 const slides = require('./slides');
 const pptx = require('./pptx');
 const stream = require('./stream');
@@ -24,6 +27,33 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'sanctum', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
 ]);
 
+const AV_TYPES = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg' };
+async function avResponse(req, file, type) {
+  let st;
+  try {
+    st = await fs.promises.stat(file);
+  } catch {
+    return new Response('not found', { status: 404 });
+  }
+  if (!st.isFile()) return new Response('not found', { status: 404 });
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+  let start = 0;
+  let end = st.size - 1;
+  let status = 200;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (m && (m[1] || m[2])) {
+    if (m[1]) {
+      start = +m[1];
+      if (m[2]) end = Math.min(+m[2], st.size - 1);
+    } else start = Math.max(0, st.size - +m[2]);
+    if (start > end || start >= st.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } });
+    status = 206;
+    headers['Content-Range'] = `bytes ${start}-${end}/${st.size}`;
+  }
+  headers['Content-Length'] = String(end - start + 1);
+  if (req.method === 'HEAD' || st.size === 0) return new Response(null, { status, headers });
+  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), { status, headers });
+}
 let operatorWin = null;
 let outputWin = null;
 let liveState = { kind: 'clear' };
@@ -239,6 +269,7 @@ function buildMenu() {
       label: 'Bible',
       submenu: [
         item('Open Bible', 'mode:bible', 'CmdOrCtrl+2'),
+        item('Go to a Verse…', 'gotoVerse', 'CmdOrCtrl+G'),
         item('Change Version   (B)', 'cycleVersion'),
         item('Search in Book…', 'findBible', 'CmdOrCtrl+Shift+F'),
         item('Listen for Verses', 'listen', 'CmdOrCtrl+L'),
@@ -281,6 +312,10 @@ app.whenReady().then(() => {
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const full = path.normalize(path.join(store.dirs.root, rel));
     if (!full.startsWith(store.dirs.root)) return new Response('forbidden', { status: 403 });
+    // Videos and sound are served a piece at a time, so the player can jump about in them: the seek bar, Restart,
+    // and a looping video going back to its start all need it (a file: fetch ignores the Range header).
+    const type = AV_TYPES[path.extname(full).toLowerCase()];
+    if (type) return avResponse(req, full, type);
     return net.fetch(pathToFileURL(full).toString(), { headers: req.headers }).then((r) => {
       // The speech engine loads its model from a worker, which needs this header.
       const headers = new Headers(r.headers);
@@ -310,6 +345,7 @@ app.whenReady().then(() => {
   });
   if (!store.getSettings().remote?.pin) store.saveSettings({ ...store.getSettings(), remote: { enabled: false, ...(store.getSettings().remote || {}), pin: newPin() } });
   vmix.init({ status: (st) => operatorWin?.webContents.send('vmix:status', st) });
+  team.init({ root: store.dirs.root, event: (e) => operatorWin?.webContents.send('team:event', e), status: (st) => operatorWin?.webContents.send('team:status', st) });
   applyStreamSettings(null);
 
   buildMenu();
@@ -328,28 +364,12 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit());
 
 // ---------- IPC ----------
-// Song words from LRCLIB (lrclib.net), a free lyrics library that needs no account or key. Only what was typed
-// in the search box is sent. SANCTUM_LYRICS_URL points the smoke test at a stand-in.
+// Song words from free lyrics libraries (src/main/lyrics.js): by the song's name, its artist, or a line of its words.
+// Only what was typed in the search box is sent.
+let lyricsSearch = null;
 ipcMain.handle('lyrics:search', async (_e, q) => {
-  const base = process.env.SANCTUM_LYRICS_URL || 'https://lrclib.net';
-  let res;
-  try {
-    res = await net.fetch(`${base}/api/search?q=${encodeURIComponent(String(q || '').slice(0, 120))}`, { headers: { 'User-Agent': `Sanctum/${app.getVersion()} (church presentation app)` } });
-  } catch {
-    throw new Error('Could not reach the lyrics library. Is this computer online?');
-  }
-  if (!res.ok) throw new Error(`The lyrics library did not answer (${res.status}). Try again in a moment.`);
-  const list = await res.json();
-  const seen = new Set();
-  return (Array.isArray(list) ? list : [])
-    .filter((x) => !x.instrumental && typeof x.plainLyrics === 'string' && x.plainLyrics.trim())
-    .filter((x) => {
-      // the same recording is often listed more than once
-      const k = [x.trackName, x.artistName, x.plainLyrics.length].join('|').toLowerCase();
-      return !seen.has(k) && seen.add(k);
-    })
-    .slice(0, 40)
-    .map((x) => ({ id: x.id, title: String(x.trackName || ''), artist: String(x.artistName || ''), album: String(x.albumName || ''), duration: +x.duration || 0, lyrics: x.plainLyrics }));
+  lyricsSearch ||= require('./lyrics').makeSearch({ fetch: (u, o) => net.fetch(u, o), userAgent: `Sanctum/${app.getVersion()} (church presentation app)` });
+  return lyricsSearch(q);
 });
 ipcMain.handle('lib:get', () => store.getLibrary());
 ipcMain.handle('lib:save', (_e, lib) => store.saveLibrary(lib));
@@ -414,6 +434,15 @@ function askConsole(msg) {
 }
 ipcMain.on('remote:answer', (_e, id, value) => asks.get(id)?.(value ?? null));
 ipcMain.handle('remote:newPin', () => newPin());
+// A second computer: this Sanctum helps the main one (src/main/team.js)
+ipcMain.handle('team:connect', (_e, c) => team.connect(c));
+ipcMain.handle('team:disconnect', () => team.disconnect());
+ipcMain.handle('team:status', () => team.status());
+ipcMain.handle('team:cmd', (_e, msg) => team.command(msg));
+ipcMain.handle('team:sendPres', (_e, pres, mediaById, opts) => team.sendPres(pres, mediaById, opts));
+ipcMain.handle('team:sendMedia', (_e, m, opts) => team.sendMedia(m, opts));
+ipcMain.handle('team:person', (_e, p) => team.addPerson(p));
+ipcMain.handle('team:find', (_e, port) => team.find(port));
 // Removing Sanctum from this computer. Windows has a real uninstaller (build/installer.nsh), which asks about
 // the library itself. A Mac has none, so the app, and the library if asked, go to the Trash, where they can be
 // put back from. Only an installed copy can do this. (testBundle: the smoke test's stand-in for a Mac app.)
@@ -563,12 +592,22 @@ ipcMain.handle('bible:get', (_e, abbr) => bible.get(abbr));
 ipcMain.handle('bible:remove', (_e, abbr) => bible.remove(abbr));
 ipcMain.handle('bible:import', async () => {
   const r = await dialog.showOpenDialog(operatorWin, {
-    title: 'Import a Bible (Zefania XML, OSIS XML or JSON)',
-    properties: ['openFile'],
+    title: 'Import Bibles (Zefania XML, OSIS XML or JSON) — pick one or several',
+    properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Bible files', extensions: ['xml', 'json', 'osis'] }],
   });
-  if (r.canceled) return null;
-  return bible.importFile(r.filePaths[0]);
+  if (r.canceled || !r.filePaths.length) return null;
+  const imported = [];
+  const failed = [];
+  for (const file of r.filePaths) {
+    try {
+      imported.push(bible.importFile(file));
+    } catch (e) {
+      failed.push({ file: path.basename(file), error: e.message });
+    }
+    await new Promise((res) => setImmediate(res)); // let the windows breathe between big files
+  }
+  return { imported, failed };
 });
 
 // Songs import/export
@@ -618,6 +657,67 @@ ipcMain.handle('holyrics:songs', async (_e, conn) => {
     );
   }
   return list;
+});
+// Holyrics keeps its songs in a locked file, so they are read through Holyrics itself. Sanctum finds it: first on
+// this computer, then on the church network (every address on this computer's networks, on Holyrics' usual ports).
+const HOLYRICS_PORTS = [8091, 8090, 8092, 8093, 8094, 8095, 8080];
+function holyricsInstalled() {
+  const places =
+    process.platform === 'win32'
+      ? ['C:\\Holyrics', path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Holyrics'), path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Holyrics'), path.join(process.env.LOCALAPPDATA || '', 'Holyrics')]
+      : process.platform === 'darwin'
+        ? ['/Applications/Holyrics.app', path.join(app.getPath('home'), 'Applications', 'Holyrics.app'), path.join(app.getPath('home'), 'Holyrics')]
+        : [path.join(app.getPath('home'), 'Holyrics')];
+  return places.find((p) => p && fs.existsSync(p)) || '';
+}
+async function holyricsAt(host, port, ms) {
+  try {
+    const res = await fetch(`http://${host}:${port}/api/GetVersion?token=`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(ms) });
+    const json = await res.json();
+    return json && typeof json.status === 'string' ? { host, port } : null; // Holyrics answers {status, …} even to a wrong token
+  } catch {
+    return null;
+  }
+}
+async function firstFound(list, test, width = 64) {
+  let found = null;
+  for (let i = 0; i < list.length && !found; i += width) {
+    const got = await Promise.all(list.slice(i, i + width).map(test));
+    found = got.find(Boolean) || null;
+  }
+  return found;
+}
+ipcMain.handle('holyrics:find', async (_e, saved = {}) => {
+  const ports = [...new Set([+saved.port, ...HOLYRICS_PORTS].filter((p) => p > 0 && p < 65536))];
+  const installed = holyricsInstalled();
+  const local = await firstFound(ports, (p) => holyricsAt('127.0.0.1', p, 1500));
+  if (local) return { found: { host: 'localhost', port: local.port, where: 'this computer' }, installed };
+  const lastHost = String(saved.host || '').trim();
+  if (lastHost && !/^(localhost|127\.)/i.test(lastHost)) {
+    const again = await firstFound(ports, (p) => holyricsAt(lastHost, p, 1500));
+    if (again) return { found: { ...again, where: lastHost }, installed };
+  }
+  const own = Object.values(os.networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal)
+    .map((a) => a.address);
+  const hosts = [...new Set(own.map((a) => a.split('.').slice(0, 3).join('.')))].flatMap((net) => Array.from({ length: 254 }, (_, i) => `${net}.${i + 1}`)).filter((h) => !own.includes(h));
+  if (saved.quick) return { found: null, installed };
+  for (const port of ports.slice(0, 3)) {
+    const hit = await firstFound(hosts, (h) => holyricsAt(h, port, 900), 96);
+    if (hit) return { found: { ...hit, where: hit.host }, installed };
+  }
+  return { found: null, installed };
+});
+// The Bible versions Holyrics has (their names only: Holyrics does not hand out the text).
+ipcMain.handle('holyrics:bibles', async (_e, conn) => {
+  let list;
+  try {
+    list = await holyricsCall(conn, 'GetBibleVersionsV2');
+  } catch {
+    list = await holyricsCall(conn, 'GetBibleVersions');
+  }
+  return (Array.isArray(list) ? list : []).map((b) => ({ key: String(b.key || ''), version: String(b.version || b.key || ''), title: String(b.title || ''), language: String(b.language?.name || b.language?.iso || '') }));
 });
 ipcMain.handle('songs:pickFiles', async () => {
   const r = await dialog.showOpenDialog(operatorWin, {

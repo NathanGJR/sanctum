@@ -1,4 +1,7 @@
 // Song import: straight from Holyrics (its API Server), or from files (.txt, OpenLyrics .xml).
+// Holyrics keeps its songs in a locked file, so they come through Holyrics itself. Sanctum finds Holyrics on this
+// computer or the church network, imports every song in one go, can pick up new ones each time it starts, and
+// downloads the free Bible versions Holyrics has (Holyrics gives their names, not their text).
 // Uses the console's helpers (modal, btn, S, saveLib…) from operator.js.
 
 /** One Holyrics song → a Sanctum song. Slides that share a description become one section. */
@@ -131,17 +134,19 @@ function openSongImport(start = 'holyrics') {
   body.innerHTML = `
     <div class="si-tabs seg"><button data-src="holyrics">${icon('link')}From Holyrics</button><button data-src="files">${icon('upload')}From files</button></div>
     <div class="si-src" data-pane="holyrics">
+      <p class="lead">Holyrics keeps its songs locked inside its own files, so Sanctum asks Holyrics for them. It finds Holyrics by itself, on this computer or on the church network. In Holyrics, once:</p>
       <ol class="steps">
-        <li>On the computer with Holyrics, open <b>File → Settings → API Server</b> and switch it on.</li>
-        <li>Under <b>manage permissions</b>, add a token and allow it to read songs. Copy the token and the port shown there.</li>
-        <li>Holyrics on this computer? Leave the address as <code>localhost</code>. Otherwise type that computer's IP address.</li>
+        <li>Open <b>File → Settings → API Server</b> and switch it on.</li>
+        <li>Under <b>manage permissions</b>, add a token and allow it to read songs and Bible versions. Paste the token here.</li>
       </ol>
       <div class="form-grid three" style="margin-top:12px">
-        <div class="field"><label>Address</label><input id="hHost" value="${esc(saved.host || 'localhost')}" spellcheck="false"></div>
-        <div class="field"><label>Port</label><input id="hPort" type="number" value="${esc(saved.port || '')}" placeholder="from Holyrics"></div>
-        <div class="field"><label>Token</label><input id="hToken" type="password" spellcheck="false" placeholder="paste the token"></div>
+        <div class="field"><label>Token</label><input id="hToken" type="password" spellcheck="false" placeholder="paste the token" value="${esc(saved.token || '')}"></div>
+        <div class="field"><label>Address</label><input id="hHost" value="${esc(saved.host || '')}" spellcheck="false" placeholder="found by itself"></div>
+        <div class="field"><label>Port</label><input id="hPort" type="number" value="${esc(saved.port || '')}" placeholder="found by itself"></div>
       </div>
-      <div class="si-actions"><button class="btn primary" id="hGo">${icon('download')}Get songs from Holyrics</button><span class="muted" id="hMsg"></span></div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="hAuto" ${saved.auto ? 'checked' : ''}>Each time Sanctum starts, get new and changed songs from Holyrics</label>
+      <div class="si-actions"><button class="btn primary" id="hAll">${icon('download')}Import all songs</button><button class="btn" id="hGo">${icon('check')}Choose songs…</button><button class="btn" id="hFind">${icon('search')}Find Holyrics</button><span class="muted" id="hMsg"></span></div>
+      <div class="hol-bibles hidden" id="hBibles"></div>
     </div>
     <div class="si-src" data-pane="files">
       <p class="lead">Plain text files (<code>.txt</code>, one song each — the file name becomes the title) or OpenLyrics files (<code>.xml</code>, from OpenLP, Holyrics, OpenSong and others). You can also drop files onto the song list.</p>
@@ -199,24 +204,67 @@ function openSongImport(start = 'holyrics') {
     count();
   };
 
-  $('#hGo', body).onclick = async () => {
-    const conn = { host: $('#hHost', body).value.trim(), port: $('#hPort', body).value.trim(), token: $('#hToken', body).value };
-    S.settings.holyrics = { host: conn.host, port: conn.port };
+  const msg = (text, err = false) => {
+    $('#hMsg', body).textContent = text;
+    $('#hMsg', body).classList.toggle('err', err);
+  };
+  const busy = (on) => ['#hAll', '#hGo', '#hFind'].forEach((id) => ($(id, body).disabled = on));
+  /** The songs from Holyrics: found by itself if the address is not known (or has moved). */
+  const fetchHolyrics = async () => {
+    const conn = await holyricsConnect({ host: $('#hHost', body).value.trim(), port: $('#hPort', body).value.trim(), token: $('#hToken', body).value.trim() }, msg);
+    $('#hHost', body).value = conn.host;
+    $('#hPort', body).value = conn.port;
+    msg('Getting the songs from Holyrics…');
+    const raw = await api.songs.holyrics(conn);
+    S.settings.holyrics = { host: conn.host, port: conn.port, token: conn.token, auto: $('#hAuto', body).checked };
     saveSettings();
-    const msg = $('#hMsg', body);
-    msg.textContent = 'Connecting to Holyrics…';
-    msg.classList.remove('err');
-    $('#hGo', body).disabled = true;
+    showHolyricsBibles(conn, $('#hBibles', body));
+    return raw;
+  };
+  $('#hAuto', body).onchange = (e) => {
+    S.settings.holyrics = { ...(S.settings.holyrics || {}), auto: e.target.checked };
+    saveSettings();
+  };
+  $('#hFind', body).onclick = async () => {
+    busy(true);
     try {
-      const raw = await api.songs.holyrics(conn);
+      msg('Looking for Holyrics on this computer and the church network…');
+      const r = await api.songs.holyricsFind({ host: $('#hHost', body).value.trim(), port: $('#hPort', body).value.trim() });
+      if (!r.found) msg(holyricsNotFound(r), true);
+      else {
+        $('#hHost', body).value = r.found.host;
+        $('#hPort', body).value = r.found.port;
+        msg(`Found Holyrics on ${r.found.where} (port ${r.found.port}).`);
+      }
+    } catch (e) {
+      msg(cleanErr(e), true);
+    }
+    busy(false);
+  };
+  // Every song, straight in: new ones added, ones imported before brought up to date.
+  $('#hAll', body).onclick = async () => {
+    busy(true);
+    try {
+      const raw = await fetchHolyrics();
+      const r = applyHolyricsSongs(raw, { update: true, adopt: false });
+      msg(r.total ? `Done: ${[r.added && `${plural(r.added, 'new song')}`, r.updated && `${plural(r.updated, 'song')} brought up to date`, r.same && `${plural(r.same, 'song')} already here`].filter(Boolean).join(', ')}.` : 'Holyrics answered, but has no songs with words.');
+      if (r.added || r.updated) toast(`From Holyrics: ${[r.added && plural(r.added, 'new song'), r.updated && plural(r.updated, 'updated song')].filter(Boolean).join(', ')}`);
+    } catch (e) {
+      msg(cleanErr(e), true);
+    }
+    busy(false);
+  };
+  $('#hGo', body).onclick = async () => {
+    busy(true);
+    try {
+      const raw = await fetchHolyrics();
       const songs = (raw || []).filter((h) => h && !h.archived).map(holyricsToSong).filter((s) => s.lyrics.trim());
-      msg.textContent = songs.length ? `Found ${plural(songs.length, 'song')} in Holyrics.` : 'Holyrics answered, but has no songs with words.';
+      msg(songs.length ? `Found ${plural(songs.length, 'song')} in Holyrics.` : 'Holyrics answered, but has no songs with words.');
       review(songs);
     } catch (e) {
-      msg.textContent = cleanErr(e);
-      msg.classList.add('err');
+      msg(cleanErr(e), true);
     }
-    $('#hGo', body).disabled = false;
+    busy(false);
   };
   $('#fGo', body).onclick = async () => {
     const files = await api.songs.pickFiles();
@@ -231,11 +279,12 @@ function openSongImport(start = 'holyrics') {
     let updated = 0;
     for (const f of found.filter((x) => x.on)) {
       const { holyricsId, copyright, ...rest } = f.s;
+      const from = holyricsId ? { holyricsId, holyricsSig: holyricsSig(f.s) } : {};
       if (f.st.kind === 'update' && update) {
-        Object.assign(f.st.song, rest, holyricsId ? { holyricsId } : {});
+        Object.assign(f.st.song, rest, from);
         updated++;
       } else {
-        S.lib.songs.push({ id: uid(), ...rest, ...(holyricsId ? { holyricsId } : {}), ...(copyright ? { copyright } : {}) });
+        S.lib.songs.push({ id: uid(), ...rest, ...from, ...(copyright ? { copyright } : {}) });
         added++;
       }
     }
@@ -247,6 +296,142 @@ function openSongImport(start = 'holyrics') {
     toast([added && `Imported ${plural(added, 'song')}`, updated && `updated ${plural(updated, 'song')}`].filter(Boolean).join(', ') || 'Nothing imported');
   };
 }
+
+// ---------------------------------------------------------------- Holyrics: finding it, every song, Bible versions
+/** What a Holyrics song said when it was imported: a changed one is updated, one edited only here is left alone. */
+function holyricsSig(s) {
+  const t = [s.title, s.author, s.arrangement, s.lyrics].join('\u0000');
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36) + ':' + t.length;
+}
+const holyricsNotFound = (r) =>
+  r.installed
+    ? 'Holyrics is on this computer, but it did not answer. Open Holyrics and switch on File → Settings → API Server, then try again.'
+    : 'Could not find Holyrics on this computer or the church network. Open Holyrics with its API Server switched on (File → Settings → API Server), or type its address and port.';
+/** Where Holyrics is: what was typed (or found before), or found now. */
+async function holyricsConnect(conn, say = () => {}, { scan = true } = {}) {
+  if (!conn.token) throw new Error('Paste the token from Holyrics → File → Settings → API Server (manage permissions) first.');
+  if (conn.port) {
+    try {
+      await api.songs.holyricsBibles({ ...conn, host: conn.host || 'localhost' }).catch((e) => {
+        if (/did not answer|not with song data/i.test(cleanErr(e))) throw e; // somewhere else now
+      });
+      return { ...conn, host: conn.host || 'localhost' };
+    } catch {}
+  }
+  say(scan ? 'Looking for Holyrics on this computer and the church network…' : 'Looking for Holyrics…');
+  const r = await api.songs.holyricsFind({ host: conn.host, port: conn.port, quick: !scan });
+  if (!r.found) throw new Error(holyricsNotFound(r));
+  return { ...conn, host: r.found.host, port: String(r.found.port) };
+}
+/**
+ * Holyrics songs into the library. New ones are added; ones imported before are brought up to date when Holyrics
+ * has changed them (adopt: songs imported before this was remembered are only marked, never overwritten).
+ * A song with the same name that did not come from Holyrics is left alone.
+ */
+function applyHolyricsSongs(raw, { update = true, adopt = false } = {}) {
+  const songs = (raw || []).filter((h) => h && !h.archived).map(holyricsToSong).filter((s) => s.lyrics.trim());
+  const byH = new Map(S.lib.songs.filter((x) => x.holyricsId).map((x) => [x.holyricsId, x]));
+  const byTitle = new Map(S.lib.songs.map((x) => [songKey(x.title), x]));
+  let added = 0;
+  let updated = 0;
+  let same = 0;
+  for (const s of songs) {
+    const { holyricsId, copyright, ...rest } = s;
+    const sig = holyricsSig(s);
+    const mine = holyricsId && byH.get(holyricsId);
+    if (mine) {
+      if (mine.holyricsSig === sig || !update) same++;
+      else if (adopt && !mine.holyricsSig) {
+        mine.holyricsSig = sig;
+        same++;
+      } else {
+        Object.assign(mine, rest, { holyricsSig: sig }, copyright ? { copyright } : {});
+        updated++;
+      }
+      continue;
+    }
+    if (byTitle.has(songKey(s.title))) {
+      same++;
+      continue;
+    }
+    const song = { id: uid(), ...rest, ...(holyricsId ? { holyricsId, holyricsSig: sig } : {}), ...(copyright ? { copyright } : {}) };
+    S.lib.songs.push(song);
+    byTitle.set(songKey(song.title), song);
+    added++;
+  }
+  if (added || updated) {
+    songIdx.clear();
+    saveLib();
+    renderSongs();
+    if (S.view.songs) refreshAfterSettings();
+  }
+  return { total: songs.length, added, updated, same };
+}
+// Holyrics names a version "en_kjv"; the free library Sanctum downloads from calls some of them differently.
+const HOLYRICS_BIBLE_ALIASES = { bbe: 'basicenglish', dra: 'douayrheims', drb: 'douayrheims', dr: 'douayrheims', wbt: 'wb', webster: 'wb', tyn: 'tyndale', wyc: 'wycliffe', kja: 'kjva', ylt98: 'ylt' };
+/** The Bible versions Holyrics has, and which of them Sanctum can download (the free ones). */
+async function showHolyricsBibles(conn, box) {
+  if (!box) return;
+  let list;
+  try {
+    list = await api.songs.holyricsBibles(conn);
+  } catch (e) {
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="muted">Holyrics did not list its Bible versions${/token|permission/i.test(cleanErr(e)) ? ': allow the token to read them too' : ''}.</div>`;
+    return;
+  }
+  if (!list.length) return box.classList.add('hidden');
+  let cat = [];
+  try {
+    cat = await api.bible.catalog();
+  } catch {}
+  const have = new Set(S.installed.map((b) => b.abbr.toLowerCase()));
+  const rows = list.map((b) => {
+    const code = (b.version || b.key).toLowerCase().replace(/^[a-z]{2,3}[_-]/, '');
+    const want = HOLYRICS_BIBLE_ALIASES[code] || code;
+    const hit = cat.find((c) => c.abbr.toLowerCase() === want) || cat.find((c) => normTxt(c.name) === normTxt(b.title));
+    return { ...b, code, abbr: hit?.abbr || '', name: hit?.name || b.title, here: hit ? have.has(hit.abbr.toLowerCase()) : have.has(want) };
+  });
+  const toGet = rows.filter((r) => r.abbr && !r.here);
+  box.classList.remove('hidden');
+  box.innerHTML =
+    `<div class="hb-head"><b>Bible versions in Holyrics</b>${toGet.length ? `<button class="btn primary" id="hbGet">${icon('download')}Download the free ones (${toGet.length})</button>` : ''}</div>` +
+    `<ul class="hb-list">${rows
+      .map(
+        (r) =>
+          `<li><span class="hb-n">${esc(r.title || r.code.toUpperCase())}</span>${r.here ? '<span class="si-tag">in Sanctum</span>' : r.abbr ? '<span class="si-tag up">free — Sanctum downloads it</span>' : '<span class="si-tag lic">licensed — import a file you are allowed to use</span>'}</li>`
+      )
+      .join('')}</ul>` +
+    `<p class="muted" style="margin:6px 0 0">Holyrics does not hand out the words of its Bibles, so Sanctum downloads the free versions itself. Licensed ones (NIV, NKJV, ESV…) cannot be copied: import a file you are licensed to use in Settings → Bible translations.</p>`;
+  const get = $('#hbGet', box);
+  if (get)
+    get.onclick = async () => {
+      get.disabled = true;
+      for (const r of toGet) {
+        $('span', get).textContent = `Downloading ${r.abbr.toUpperCase()}…`;
+        await quickDownload(r.abbr);
+      }
+      showHolyricsBibles(conn, box);
+    };
+}
+/** Settings say so: each time Sanctum starts, new and changed songs come over from Holyrics, quietly. */
+async function holyricsAutoSync() {
+  const h = S.settings.holyrics;
+  if (!h?.auto || !h.token) return;
+  try {
+    const conn = await holyricsConnect({ host: h.host || '', port: h.port || '', token: h.token }, () => {}, { scan: false });
+    const raw = await api.songs.holyrics(conn);
+    if (conn.host !== h.host || conn.port !== h.port) {
+      S.settings.holyrics = { ...h, host: conn.host, port: conn.port };
+      saveSettings();
+    }
+    const r = applyHolyricsSongs(raw, { update: true, adopt: true });
+    if (r.added || r.updated) toast(`From Holyrics: ${[r.added && plural(r.added, 'new song'), r.updated && plural(r.updated, 'updated song')].filter(Boolean).join(', ')}`);
+  } catch {} // Holyrics is not open: nothing to do
+}
+setTimeout(holyricsAutoSync, 8000);
 
 /** Songs dropped on the song list from the computer. */
 async function importSongFiles(paths) {
