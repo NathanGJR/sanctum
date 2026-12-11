@@ -977,7 +977,7 @@ ol.steps { margin: 4px 0 0; padding-left: 20px; color: var(--text-2); line-heigh
 .sf-cols { display: grid; grid-template-columns: minmax(220px, 0.8fr) 1.2fr; gap: 12px; height: min(460px, calc(100vh - 300px)); min-height: 240px; }
 .sf-results, .sf-preview { overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--shade); }
 .sf-results { padding: 4px; }
-.sf-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border-radius: 7px; text-align: left; }
+.sf-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: none; border-radius: 7px; background: none; text-align: left; transition: background 0.15s; }
 .sf-row b { font-size: 13px; font-weight: 600; color: var(--strong); }
 .sf-row span { font-size: 11.5px; color: var(--text-3); }
 .sf-row:hover { background: var(--hover); }
