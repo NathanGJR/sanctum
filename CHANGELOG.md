@@ -2,6 +2,12 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.8
+
+- **Long verses and lyrics fit the lower third:** when a slide has too many words for the bar on the stream, the text now gets smaller until it all fits. Before, the top lines ran off the top of the bar.
+- **Small box on the stream:** lyrics and verses can now show in a small box in one corner, so most of the camera picture stays clear. Choose **Small box** for Scripture or Lyrics under **Layout** on the stream preview, or in Settings → Live stream. There you can also pick the corner, how wide it is and the text size. Long ones shrink to fit here too.
+- The same fix helps projector themes that put the words at the bottom of the screen.
+
 ## 1.0.7
 
 - **Run the main computer from the second one:** once a second computer connects, a **Main** tab opens on it with everything on the main computer: its songs, Bible, slides and photos (double-click one to show it on the main screen, **+** adds it to its playlist), a search for songs, lyrics and verses, what's on the main screen now with Back and Next, a live picture of its projector and stream, Wallpaper, Hide text, Black and End, and its playlist and names. The arrow keys, Space, F8, F9, F10 and Esc work the main screen while the tab is open.
