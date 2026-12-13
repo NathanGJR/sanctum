@@ -102,6 +102,9 @@ function remoteState() {
     wall: !!S.wall,
     people: namesWork() ? people().filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, role: p.role || '' })) : [],
     strap: S.strap?.id || null,
+    // For a second computer: what the live stream shows now (auto, full or off), and whether the stream is on.
+    streamMode: S.streamMode || 'auto',
+    streamOn: !!S.settings.stream?.enabled,
   };
 }
 let remoteQueued = false;
@@ -121,7 +124,13 @@ api.remote.onCmd(async (m) => {
     case 'black':
     case 'hideText':
     case 'wallpaper':
+    case 'end':
+    case 'back':
       return runCommand(m.cmd);
+    // A second computer: what the live stream shows (Auto follows Settings → Live stream; Full; off hides it)
+    case 'stream':
+      if (['auto', 'full', 'off'].includes(m.mode) && m.mode !== S.streamMode) setStreamMode(m.mode);
+      return;
     case 'slide':
       if (S.live && Number.isInteger(m.index)) return goLive(S.live.item, clamp(m.index, 0, S.live.slides.length - 1), S.live.slides);
       return;
@@ -137,7 +146,7 @@ api.remote.onCmd(async (m) => {
     case 'open': {
       const r = remoteSearches.get(+m.sid)?.[+m.i];
       if (!r) return;
-      fromPhone(r.label, m.add);
+      fromPhone(r.label, m.add, remoteWho(m));
       return openResult(r, !!m.add);
     }
     case 'openItem': {
@@ -145,18 +154,19 @@ api.remote.onCmd(async (m) => {
       const found = m.type === 'song' ? songById(id) : m.type === 'presentation' ? presById(id) : m.type === 'media' ? S.lib.media.find((x) => x.id === id) : null;
       if (!found) return;
       const item = { type: m.type, refId: id };
-      fromPhone(itemTitle(item), m.add, m.from ? String(m.from).slice(0, 60) : '');
+      fromPhone(itemTitle(item), m.add, remoteWho(m));
       return openResult({ item }, !!m.add);
     }
     case 'verse': {
       const [b, c, v] = [+m.book, +m.chapter, +m.verse];
       const ch = bibleNow()?.books.find((x) => x.nr === b)?.chapters[c - 1];
       if (!ch || !ch[v - 1]) return;
-      fromPhone(`${bookName(b)} ${c}:${v}`, m.add);
+      fromPhone(`${bookName(b)} ${c}:${v}`, m.add, remoteWho(m));
       return openResult({ verse: { b, c, v } }, !!m.add);
     }
   }
 });
+const remoteWho = (m) => (m.from ? String(m.from).slice(0, 60) : '');
 const fromPhone = (label, add, who) => toast(add ? `Added from ${who || 'the phone'}: ${label}` : `From ${who || 'the phone'}: ${label}`);
 
 // What the phone asks to fill its Open tab: a search, the library lists, the Bible's books and a chapter.

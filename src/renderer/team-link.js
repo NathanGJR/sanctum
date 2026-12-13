@@ -74,25 +74,48 @@ function teamChanged() {
   const b = $('#btnTeam');
   if (b) {
     const c = teamCfg();
-    b.classList.toggle('hidden', !api.team || !(c.host && (c.connect || TEAM.status.connected || TEAM.status.error)));
+    b.classList.toggle('hidden', !api.team || teamTabOn() || !(c.host && (c.connect || TEAM.status.connected || TEAM.status.error)));
     b.classList.toggle('on', TEAM.status.connected);
     b.classList.toggle('err', !TEAM.status.connected && !!TEAM.status.error);
     $('.tb-txt', b).textContent = TEAM.status.connected ? `Main: ${TEAM.status.name || c.host}` : 'Main computer';
     b.title = TEAM.status.connected ? `Helping ${TEAM.status.name || c.host}: slides and names go to its screen` : TEAM.status.error || 'Not connected to the main computer';
   }
+  // The Main computer tab is there while this computer is (or should be) connected to a main one
+  const tab = $('#tabMain');
+  if (tab) {
+    tab.classList.toggle('hidden', !teamTabOn());
+    tab.classList.toggle('on', TEAM.status.connected);
+    tab.classList.toggle('err', !TEAM.status.connected && !!TEAM.status.error);
+    tab.title = TEAM.status.connected ? `The main computer, ${TEAM.status.name || teamCfg().host}: open its songs, verses and slides on its screen (Ctrl+5)` : TEAM.status.error || 'Connecting to the main computer…';
+  }
+  if (S.mode === 'main') teamTabOn() ? drawMain() : setMode('songs');
   teamPanelDraw?.();
   settingsRefresh?.();
 }
 if (api.team) {
   api.team.onStatus((st) => {
+    const was = TEAM.status.connected;
     TEAM.status = st;
     if (!st.connected) TEAM.remote = null;
+    // Connected: the main computer's songs, Bible, playlist and screen open on this one (the Main computer tab)
+    if (st.connected && !was) {
+      MV.lists = {};
+      MV.books = null;
+      MV.verses = null;
+      MV.liveKey = MV.plKey = '';
+      if (!MV.opened) {
+        MV.opened = true;
+        teamChanged();
+        return setMode('main');
+      }
+    }
     teamChanged();
   });
   api.team.onEvent(({ event, data }) => {
     if (event === 'remote') {
       TEAM.remote = data;
       teamPanelDraw?.();
+      if (S.mode === 'main') mvLive();
     }
   });
 }
@@ -247,7 +270,422 @@ function openTeamPanel(anchor) {
   el.style.width = '440px';
   openPop(el, { rect: anchor.getBoundingClientRect(), onClose: () => (teamPanelDraw = null) });
 }
-$('#btnTeam') && ($('#btnTeam').onclick = (e) => openTeamPanel(e.currentTarget));
+$('#btnTeam') && ($('#btnTeam').onclick = (e) => (teamOn() ? setMode('main') : openTeamPanel(e.currentTarget)));
+
+// ---------------------------------------------------------------- on the helper: the Main computer tab
+// Everything on the main computer, on this screen: its songs, Bible, slides and photos (double-click shows one on
+// its screen, + adds it to its playlist), what it shows now with Back and Next, a live picture of its projector or
+// stream, Wallpaper, Hide text, Black and End, the stream's Auto, Full and Hide, its playlist and its names.
+const MV = { tab: 'songs', q: '', results: null, sid: 0, lists: {}, books: null, book: 0, chapter: 0, verses: null, rows: [], sel: -1, pv: 'proj', frame: '', opened: false, liveKey: '', liveIndex: -1, plKey: '', seq: 0, err: '' };
+const teamTabOn = () => !!api.team && (TEAM.status.connected || !!(teamCfg().connect && teamCfg().host));
+self.teamTabOn = teamTabOn;
+const mvBase = () => (TEAM.status.connected && TEAM.status.host ? `http://${TEAM.status.host}:${TEAM.status.port || 7780}` : '');
+const MV_TABS = [['songs', 'Songs'], ['bible', 'Bible'], ['pres', 'Slides'], ['media', 'Photos & videos']];
+
+function buildMain() {
+  const root = $('#mode-main');
+  if (root.dataset.built) return root;
+  root.dataset.built = '1';
+  root.innerHTML = `<div class="mv-off hidden" id="mvOff"></div>
+    <div class="cols mv-cols">
+      <div class="pane lib-pane mv-lib">
+        <div class="pane-head"><div class="seg small" id="mvTabs">${MV_TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div><span class="spacer"></span><button class="mini" id="mvReload" title="Read the main computer’s lists again">${icon('rotateCcw')}</button></div>
+        <div class="mv-search"><div class="searchbox inline">${icon('search')}<input id="mvSearch" placeholder="Search it: a song, a line, a verse (rom 8 28)" spellcheck="false"></div></div>
+        <div class="mv-crumb hidden" id="mvCrumb"></div>
+        <ul class="list" id="mvList"></ul>
+        <div class="pane-foot muted small"><span>Double-click or Enter shows it on the main screen. <b>+</b> adds it to the main playlist.</span></div>
+      </div>
+      <div class="pane grow mv-now">
+        <div class="pane-head"><div class="mv-now-h"><span class="k">On the main screen</span><b id="mvNowT">Nothing</b></div><span class="muted small" id="mvNowS"></span><span class="spacer"></span>
+          <button class="btn" id="mvPrev" title="Back (←)">‹ Back</button><button class="btn primary" id="mvNext" title="Next (→ or Space)">Next ›</button></div>
+        <div class="cards mv-slides" id="mvSlides"></div>
+        <div class="pane-foot muted small"><span>Double-click a slide to show it. ← → and Space move through it, as on the main computer.</span></div>
+      </div>
+      <div class="mv-side">
+        <div class="pane mv-out">
+          <div class="pane-head"><div class="pv-tabs" id="mvPv"><button data-pv="proj" class="active" title="What its projector shows">Projector</button><button data-pv="stream" title="What people watching online see over the camera">Stream</button></div><span class="spacer"></span><span class="muted small mv-who" id="mvWho"></span></div>
+          <div class="preview mv-mirror" id="mvMirror"><iframe id="mvFrame" title="The main computer’s screen" tabindex="-1"></iframe></div>
+          <div class="fkeys" id="mvKeys"><button data-c="wallpaper" title="Wallpaper on the main screen (F8)"><kbd>F8</kbd>Wallpaper</button><button data-c="hideText" title="Hide or show the words (F9)"><kbd>F9</kbd>Hide text</button><button data-c="black" title="Black screen (F10)"><kbd>F10</kbd>Black</button><button data-c="end" title="Clear the main screen (Esc)"><kbd>Esc</kbd>End</button></div>
+          <div class="mv-stream"><span class="k">Stream</span><div class="seg small" id="mvStream"><button data-m="auto" title="Follow the main computer’s Settings → Live stream">Auto</button><button data-m="full" title="Full screen on the stream">Full</button><button data-m="off" title="Nothing from Sanctum on the stream: only the camera">Hide</button></div><span class="muted small mv-note" id="mvStreamNote"></span></div>
+        </div>
+        <div class="pane mv-pl"><div class="pane-head"><span class="ttl">Playlist</span><span class="spacer"></span><span class="muted small mv-svc" id="mvSvc"></span></div><ol class="list" id="mvPlaylist"></ol></div>
+        <div class="pane mv-more"><div class="scroll">
+          <div class="tp-h">Names</div><div class="names-list" id="mvNames"></div>
+          <div class="tp-add"><input id="mvPerson" placeholder="Name, e.g. Pastor James Mensah" spellcheck="false"><input id="mvRole" placeholder="Role" spellcheck="false"><button class="btn primary" id="mvPersonGo">${icon('cast')}Show</button></div>
+          <div class="tp-h" style="margin-top:14px">Slides from this computer</div><div class="tp-shows" id="mvShows"></div>
+        </div></div>
+      </div>
+    </div>`;
+  $$('#mvTabs button', root).forEach((b) => (b.onclick = () => mvTab(b.dataset.t)));
+  $('#mvReload', root).onclick = () => ((MV.lists = {}), (MV.books = null), (MV.verses = null), mvSearch($('#mvSearch').value, true), mvLoad(true));
+  const inp = $('#mvSearch', root);
+  inp.oninput = () => mvSearch(inp.value);
+  inp.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      mvMove(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const r = MV.rows[MV.sel] || MV.rows.find((x) => x.send || x.nav);
+      if (r?.send) mvSend(r, e.ctrlKey || e.metaKey);
+      else r?.nav?.();
+    } else if (e.key === 'Escape' && inp.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      inp.value = '';
+      mvSearch('');
+    }
+  };
+  const ul = $('#mvList', root);
+  ul.onclick = (e) => {
+    const li = e.target.closest('li[data-i]');
+    const r = li && MV.rows[+li.dataset.i];
+    if (!r) return;
+    if (e.target.closest('.mv-add')) return mvSend(r, true);
+    if (e.target.closest('.mv-go')) return mvSend(r, false);
+    if (r.nav) return r.nav();
+    mvSelect(+li.dataset.i);
+  };
+  ul.ondblclick = (e) => {
+    const li = e.target.closest('li[data-i]');
+    const r = li && MV.rows[+li.dataset.i];
+    if (r?.send && !e.target.closest('button')) mvSend(r, false);
+  };
+  $('#mvCrumb', root).onclick = (e) => {
+    const b = e.target.closest('[data-to]');
+    if (!b) return;
+    if (b.dataset.to === 'books') MV.book = 0;
+    MV.chapter = 0;
+    MV.verses = null;
+    MV.sel = -1;
+    mvDrawList();
+  };
+  $('#mvPrev', root).onclick = () => teamCmd({ cmd: 'prev' });
+  $('#mvNext', root).onclick = () => teamCmd({ cmd: 'next' });
+  $('#mvSlides', root).ondblclick = (e) => {
+    const b = e.target.closest('.mv-slide');
+    if (b) teamCmd({ cmd: 'slide', index: +b.dataset.i });
+  };
+  $$('#mvPv button', root).forEach((b) => (b.onclick = () => ((MV.pv = b.dataset.pv), mvFrame())));
+  $$('#mvKeys button', root).forEach((b) => (b.onclick = () => teamCmd({ cmd: b.dataset.c })));
+  $$('#mvStream button', root).forEach((b) => (b.onclick = () => mvStreamMode(b.dataset.m)));
+  const pl = $('#mvPlaylist', root);
+  pl.onclick = (e) => {
+    const li = e.target.closest('li[data-i]');
+    if (!li) return;
+    if (e.target.closest('.mv-go')) return teamCmd({ cmd: 'item', i: +li.dataset.i });
+    $$('li', pl).forEach((x) => x.classList.toggle('selected', x === li));
+  };
+  pl.ondblclick = (e) => {
+    const li = e.target.closest('li[data-i]');
+    if (li && !e.target.closest('button')) teamCmd({ cmd: 'item', i: +li.dataset.i });
+  };
+  $('#mvNames', root).onclick = (e) => {
+    const b = e.target.closest('.name-row');
+    if (b) teamCmd({ cmd: 'strap', id: b.dataset.id });
+  };
+  const addPerson = async () => {
+    const name = $('#mvPerson').value.trim();
+    if (!name) return $('#mvPerson').focus();
+    try {
+      const r = await api.team.person({ name, role: $('#mvRole').value.trim(), show: true });
+      if (r.error) throw new Error(r.error);
+      toast(r.works === false ? `Added ${name}, but the main computer shows names on its stream only, and its stream is off` : `On the main screen: ${name}`, r.works === false);
+      $('#mvPerson').value = $('#mvRole').value = '';
+    } catch (e) {
+      toast(cleanErr(e), true);
+    }
+  };
+  $('#mvPersonGo', root).onclick = addPerson;
+  $('#mvPerson', root).onkeydown = $('#mvRole', root).onkeydown = (e) => e.key === 'Enter' && (e.preventDefault(), addPerson());
+  $('#mvShows', root).onclick = (e) => {
+    const b = e.target.closest('[data-a]');
+    const p = b && presById(b.closest('[data-id]').dataset.id);
+    if (p) teamSendPres(p, b.dataset.a);
+  };
+  return root;
+}
+
+/** The whole tab: called when it opens, and when the connection changes. */
+function drawMain() {
+  if (!api.team) return;
+  buildMain();
+  const st = TEAM.status;
+  const off = $('#mvOff');
+  off.classList.toggle('hidden', st.connected);
+  if (!st.connected) {
+    off.innerHTML = `${icon('link')}<span>${esc(st.error || 'Connecting to the main computer…')}</span><span class="spacer"></span><button class="btn primary" id="mvAgain">Connect again</button><button class="btn" id="mvSetup">${icon('sliders')}Settings</button>`;
+    $('#mvAgain', off).onclick = () => teamConnect();
+    $('#mvSetup', off).onclick = () => openSettings('team');
+  }
+  $('#mvWho').textContent = st.connected ? st.name || teamCfg().host : '';
+  $$('#mvTabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === MV.tab));
+  mvFrame();
+  mvLive();
+  mvDrawList();
+  if (st.connected) mvLoad();
+}
+self.drawMain = drawMain;
+
+/** A picture of the main computer's projector (or its stream), straight from its own web page: it keeps itself up to date. */
+function mvFrame() {
+  const f = $('#mvFrame');
+  if (!f) return;
+  const base = mvBase();
+  const src = base ? `${base}/${MV.pv === 'stream' ? 'overlay' : 'full'}?team=1` : 'about:blank';
+  if (MV.frame !== src) {
+    MV.frame = src;
+    f.src = src;
+  }
+  $('#mvMirror').classList.toggle('stream', MV.pv === 'stream');
+  $$('#mvPv button').forEach((b) => b.classList.toggle('active', b.dataset.pv === MV.pv));
+}
+
+/** What the main computer shows now, its buttons, stream, playlist and names: after every change there. */
+function mvLive() {
+  if (!$('#mvSlides')) return;
+  const R = TEAM.remote;
+  const L = R?.live;
+  $('#mvNowT').textContent = L ? L.title : 'Nothing';
+  const bits = [];
+  if (L && L.slides.length > 1) bits.push(`slide ${L.index + 1} of ${L.slides.length}`);
+  if (R?.black) bits.push('black screen');
+  else if (R?.clear) bits.push('words hidden');
+  if (R?.wall) bits.push('wallpaper');
+  $('#mvNowS').textContent = bits.join(' · ');
+  $('#mvPrev').disabled = $('#mvNext').disabled = !L;
+  // The slides of what is on its screen; only drawn again when it is something else
+  const box = $('#mvSlides');
+  const key = L ? JSON.stringify([L.title, L.type, L.slides]) : R ? 'none' : '';
+  if (key !== MV.liveKey) {
+    MV.liveKey = key;
+    MV.liveIndex = -1;
+    box.innerHTML = L
+      ? L.slides.map((s, i) => `<button class="card mv-slide" data-i="${i}" style="--i:${i}"><div class="c-head"><span class="tag">${esc(s.label || 'Slide ' + (i + 1))}</span><span class="n">${i + 1}</span></div><div class="c-body">${esc(s.text || '')}</div></button>`).join('')
+      : `<div class="empty">${R ? 'Nothing on the main screen right now. Double-click a song, a verse or slides on the left to show it.' : TEAM.status.connected ? 'Waiting for the main computer…' : 'Not connected to the main computer.'}</div>`;
+  }
+  if (L && MV.liveIndex !== L.index) {
+    MV.liveIndex = L.index;
+    $$('.mv-slide', box).forEach((b, i) => b.classList.toggle('live', i === L.index));
+    $$('.mv-slide', box)[L.index]?.scrollIntoView({ block: 'nearest' });
+  }
+  // Wallpaper, Hide text and Black light up while they are on there
+  const on = { wallpaper: R?.wall, hideText: R?.clear, black: R?.black };
+  $$('#mvKeys button').forEach((b) => {
+    b.classList.toggle('on', !!on[b.dataset.c]);
+    b.disabled = !R;
+  });
+  // The stream: Sanctum 1.0.7 or later on the main computer says what its stream shows, and takes Auto, Full and Hide
+  const can = !!R && 'streamMode' in R;
+  $$('#mvStream button').forEach((b) => {
+    b.classList.toggle('active', can && R.streamMode === b.dataset.m);
+    b.disabled = !can;
+  });
+  $('#mvStreamNote').textContent = !R ? '' : !can ? 'Update the main computer to Sanctum 1.0.7 to switch its stream from here.' : !R.streamOn ? 'Its live stream is switched off.' : R.streamMode === 'off' ? 'Only the camera' : '';
+  // Its playlist
+  $('#mvSvc').textContent = R?.service || '';
+  const items = R?.items || [];
+  const plKey = JSON.stringify([items, R?.liveItem]);
+  if (plKey !== MV.plKey) {
+    MV.plKey = plKey;
+    $('#mvPlaylist').innerHTML = items.length
+      ? items.map((it) => `<li data-i="${it.i}" class="${it.i === R.liveItem ? 'live' : ''}"><span class="n">${it.i + 1}</span><div class="meta"><div class="name">${esc(it.title)}</div>${it.sub ? `<div class="sub">${esc(plainText(it.sub))}</div>` : ''}</div><button class="mini primary mv-go" title="Show it on the main screen">Show</button></li>`).join('')
+      : `<li class="empty muted small">${R ? 'The main computer’s playlist is empty.' : ''}</li>`;
+  }
+  // Its names, and this computer's own slide shows
+  const list = R?.people || [];
+  $('#mvNames').innerHTML = list.length
+    ? list.map((p) => `<button class="name-row${R.strap === p.id ? ' on' : ''}" data-id="${esc(p.id)}"><span class="nm"><b>${esc(p.name)}</b><span>${esc(p.role || '')}</span></span><span class="go">${R.strap === p.id ? 'Hide' : 'Show'}</span></button>`).join('')
+    : `<div class="bgp-empty">No names on the main computer yet. Type one below.</div>`;
+  const shows = S.lib.presentations;
+  $('#mvShows').innerHTML = shows.length
+    ? shows
+        .map((p) => {
+          const live = L?.type === 'presentation' && L.title === p.name;
+          return `<div class="tp-show${live ? ' live' : ''}" data-id="${esc(p.id)}"><span class="nm"><b>${esc(p.name)}</b><span>${plural(p.slides.length, 'slide')}${live ? ' · on the screen' : ''}</span></span>${TEAM.busy === p.id ? '<span class="muted">Sending…</span>' : `<button class="mini" data-a="add" title="Add to the main computer’s playlist">${icon('plus')}Playlist</button><button class="mini primary" data-a="show">${icon('cast')}Show</button>`}</div>`;
+        })
+        .join('')
+    : `<div class="bgp-empty">No slides on this computer yet. Make some in the Slides tab, then show them from here.</div>`;
+}
+
+function mvStreamMode(m) {
+  teamCmd({ cmd: 'stream', mode: m });
+  toast(m === 'auto' ? 'Main stream: automatic' : m === 'full' ? 'Main stream: full screen' : 'Main stream: hidden, only the camera');
+}
+
+// ---- the main computer's library: its lists, its Bible, and searching it
+function mvTab(t) {
+  MV.tab = t;
+  MV.sel = -1;
+  if ($('#mvSearch').value) {
+    $('#mvSearch').value = '';
+    MV.q = '';
+    MV.results = null;
+  }
+  $$('#mvTabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === t));
+  mvDrawList();
+  mvLoad(true);
+}
+async function mvLoad(fresh = false) {
+  if (!teamOn()) return;
+  const tab = MV.tab;
+  try {
+    if (tab === 'bible') {
+      if (fresh || !MV.books) {
+        const r = await api.team.ask({ q: 'books' });
+        MV.books = r.books || [];
+        MV.bibleNote = r.error || '';
+        MV.trans = r.trans || '';
+      }
+      if (MV.book && MV.chapter && (fresh || !MV.verses)) MV.verses = (await api.team.ask({ q: 'chapter', book: MV.book, chapter: MV.chapter })).verses || [];
+    } else if (fresh || !MV.lists[tab]) MV.lists[tab] = (await api.team.ask({ q: 'list', what: tab })).items || [];
+    MV.err = '';
+  } catch (e) {
+    MV.err = cleanErr(e);
+  }
+  if (MV.tab === tab && !MV.q) mvDrawList();
+}
+let mvSearchTimer = 0;
+function mvSearch(text, again = false) {
+  const q = String(text || '').trim();
+  if (q === MV.q && !again) return;
+  if (!q || !MV.q) MV.results = null;
+  MV.q = q;
+  MV.sel = q ? 0 : -1;
+  clearTimeout(mvSearchTimer);
+  const seq = ++MV.seq;
+  if (!q) return mvDrawList();
+  if (!MV.results) mvDrawList();
+  mvSearchTimer = setTimeout(async () => {
+    try {
+      const r = await api.team.ask({ q: 'search', text: q });
+      if (seq !== MV.seq) return;
+      MV.results = (r.results || []).map((x) => ({ ...x, sid: r.sid }));
+      MV.err = '';
+    } catch (e) {
+      if (seq !== MV.seq) return;
+      MV.results = [];
+      MV.err = cleanErr(e);
+    }
+    MV.sel = 0;
+    mvDrawList();
+  }, 160);
+}
+const bookOf = (nr) => MV.books?.find((b) => b.nr === nr);
+function mvRows() {
+  if (MV.q) {
+    if (!MV.results) return [{ empty: 'Searching the main computer…' }];
+    if (!MV.results.length) return [{ empty: MV.err || `Nothing on the main computer matches “${MV.q}”.` }];
+    return MV.results.map((r) => ({ label: r.label, sub: r.sub, tag: r.kind, send: (add) => teamCmd({ cmd: 'open', sid: r.sid, i: r.i, add }) }));
+  }
+  if (MV.tab === 'bible') {
+    if (!MV.books) return [{ empty: MV.err || 'Reading the main computer’s Bible…' }];
+    if (!MV.books.length) return [{ empty: MV.bibleNote || 'No Bible version is installed on the main computer.' }];
+    const b = bookOf(MV.book);
+    if (!b) return MV.books.map((x) => ({ label: x.name, sub: plural(x.chapters, 'chapter'), nav: () => mvBook(x.nr) }));
+    if (!MV.chapter) return Array.from({ length: b.chapters }, (_, i) => ({ label: String(i + 1), num: true, nav: () => mvChapter(i + 1) }));
+    if (!MV.verses) return [{ empty: MV.err || 'Reading…' }];
+    return MV.verses.map((v) => ({ label: `${b.name} ${MV.chapter}:${v.v}`, html: `<b class="vn">${v.v}</b>${esc(v.text)}`, verse: true, send: (add) => teamCmd({ cmd: 'verse', book: MV.book, chapter: MV.chapter, verse: v.v, add }) }));
+  }
+  const list = MV.lists[MV.tab];
+  if (!list) return [{ empty: MV.err || 'Reading the main computer’s list…' }];
+  if (!list.length) return [{ empty: `${{ songs: 'No songs', pres: 'No slides', media: 'No photos or videos' }[MV.tab]} on the main computer yet.` }];
+  return list.map((x) => ({ label: x.label, sub: x.sub, send: (add) => teamCmd({ cmd: 'openItem', type: x.type, refId: x.refId, add }) }));
+}
+function mvBook(nr) {
+  MV.book = nr;
+  MV.chapter = 0;
+  MV.verses = null;
+  MV.sel = -1;
+  mvDrawList();
+}
+function mvChapter(c) {
+  MV.chapter = c;
+  MV.verses = null;
+  MV.sel = -1;
+  mvDrawList();
+  mvLoad();
+}
+function mvDrawList() {
+  const ul = $('#mvList');
+  if (!ul) return;
+  MV.rows = mvRows();
+  const b = !MV.q && MV.tab === 'bible' && bookOf(MV.book);
+  const crumb = $('#mvCrumb');
+  crumb.classList.toggle('hidden', !b);
+  if (b) crumb.innerHTML = `<button class="link" data-to="books">Books</button> › ${MV.chapter ? `<button class="link" data-to="chapters">${esc(b.name)}</button> › Chapter ${MV.chapter}` : esc(b.name)}${MV.trans ? ` <span class="muted">(${esc(MV.trans)})</span>` : ''}`;
+  ul.classList.toggle('nums', !!b && !MV.chapter);
+  ul.innerHTML = MV.rows
+    .map((r, i) =>
+      r.empty
+        ? `<li class="empty muted small">${esc(r.empty)}</li>`
+        : r.num
+          ? `<li data-i="${i}" class="num">${esc(r.label)}</li>`
+          : `<li data-i="${i}" class="${r.verse ? 'verse' : ''}${i === MV.sel ? ' selected' : ''}"><div class="meta"><div class="name">${r.html || esc(r.label)}</div>${r.sub ? `<div class="sub">${r.tag ? `<span class="mv-tag">${esc(r.tag)}</span>` : ''}${esc(plainText(r.sub))}</div>` : r.tag ? `<div class="sub"><span class="mv-tag">${esc(r.tag)}</span></div>` : ''}</div>${r.send ? `<button class="mini mv-add" title="Add to the main computer’s playlist (${MODK}Enter)">${icon('plus')}</button><button class="mini primary mv-go" title="Show it on the main screen (Enter)">Show</button>` : r.nav ? icon('chevron', 'mv-nav') : ''}</li>`
+    )
+    .join('');
+}
+function mvSelect(i) {
+  MV.sel = i;
+  $$('#mvList li[data-i]').forEach((li) => li.classList.toggle('selected', +li.dataset.i === i));
+  $(`#mvList li[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+function mvMove(d) {
+  const ok = MV.rows.map((r, i) => (r.send || r.nav ? i : -1)).filter((i) => i >= 0);
+  if (!ok.length) return;
+  const at = ok.indexOf(MV.sel);
+  mvSelect(ok[at < 0 ? (d > 0 ? 0 : ok.length - 1) : clamp(at + d, 0, ok.length - 1)]);
+}
+function mvSend(r, add) {
+  r.send(add);
+  toast(add ? `In the main computer’s playlist: ${r.label}` : `On the main screen: ${r.label}`);
+}
+
+// ---- keys on the Main computer tab work the main screen, as they would on the main computer itself
+const MV_CMDS = { next: 'next', prev: 'prev', black: 'black', hideText: 'hideText', wallpaper: 'wallpaper', end: 'end', back: 'back' };
+self.teamTakes = (name) => {
+  if (!teamOn()) return false;
+  if (name === 'endWallpaper') {
+    teamCmd({ cmd: 'end' }).then(() => teamCmd({ cmd: 'wallpaper' }));
+    return true;
+  }
+  if (/^stream:(auto|full|off)$/.test(name)) {
+    mvStreamMode(name.slice(7));
+    return true;
+  }
+  if (!MV_CMDS[name]) return false;
+  teamCmd({ cmd: MV_CMDS[name] });
+  return true;
+};
+self.teamKey = (e) => {
+  if (!teamOn()) return;
+  const k = e.key;
+  if (k === 'Enter') {
+    e.preventDefault();
+    const r = MV.rows[MV.sel];
+    if (r?.send) mvSend(r, e.ctrlKey || e.metaKey);
+    else r?.nav?.();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const cmd = { ArrowRight: 'next', ' ': 'next', PageDown: 'next', ArrowLeft: 'prev', PageUp: 'prev', '.': 'black', Escape: 'end', '`': 'back', '~': 'back' }[k];
+  if (cmd) {
+    e.preventDefault();
+    return teamCmd({ cmd });
+  }
+  if (k === 'ArrowDown' || k === 'ArrowUp') {
+    e.preventDefault();
+    return mvMove(k === 'ArrowDown' ? 1 : -1);
+  }
+  // Typing searches the main computer
+  if (k.length === 1 && /[\p{L}\p{N}]/u.test(k)) {
+    e.preventDefault();
+    const inp = $('#mvSearch');
+    inp.focus();
+    inp.value += k;
+    mvSearch(inp.value);
+  }
+};
 
 // ---------------------------------------------------------------- Settings → Second computer
 function paneTeam(p) {
@@ -257,14 +695,15 @@ function paneTeam(p) {
     const st = TEAM.status;
     const r = S.settings.remote || {};
     const sst = S.stream || {};
-    const host = sst.name || (sst.hosts && sst.hosts[0]) || 'this-computer';
+    const ip = (sst.hosts && sst.hosts[0]) || '';
+    const host = sst.name || ip || 'this-computer';
     p.innerHTML = `
       <p class="lead">Two people, two computers, both running Sanctum. The <b>main computer</b> runs the projector: songs and the Bible. A <b>second computer</b> makes slide shows and puts up names on the main screen at the same time. Both must be on the same network.</p>
       <fieldset><legend>This is the main computer (the one with the projector)</legend>
         ${
           r.enabled
             ? `<p style="margin:0 0 8px">On the second computer, open Sanctum → Settings → <b>Second computer</b>, click <b>Find</b> (or type the address) and type the PIN:</p>
-               <div class="team-addr"><div><span class="k">Address</span><code>${esc(host)}</code></div><div><span class="k">PIN</span><code>${esc(r.pin || '')}</code></div>${(sst.port || 7780) !== 7780 ? `<div><span class="k">Port</span><code>${esc(sst.port)}</code></div>` : ''}</div>
+               <div class="team-addr"><div><span class="k">Address</span><code>${esc(host)}</code></div>${ip && ip !== host ? `<div><span class="k">or</span><code>${esc(ip)}</code></div>` : ''}<div><span class="k">PIN</span><code>${esc(r.pin || '')}</code></div>${(sst.port || 7780) !== 7780 ? `<div><span class="k">Port</span><code>${esc(sst.port)}</code></div>` : ''}</div>
                <p class="small muted" style="margin:8px 0 0">It is the phone remote’s PIN. A new PIN (Settings → Phone remote) signs the second computer out too.</p>`
             : `<p style="margin:0 0 8px">The second computer uses the phone remote’s address and PIN, so switch that on first.</p><button class="btn primary" id="tmRemoteOn">${icon('check')}Switch on the phone remote</button>`
         }
@@ -281,9 +720,9 @@ function paneTeam(p) {
           <div class="stream-status${st.connected ? ' on' : st.error ? ' err' : ''}"><span class="led"></span><span class="t">${esc(st.connected ? `Connected to ${st.name || c.host}` : st.error || 'Not connected')}</span></div>
         </div>
         <ul class="tips">
-          <li>Once connected, the <b>Main: …</b> button at the top shows what is on the main screen. From it, put up names (or add new ones), and show your slide shows there or add them to its playlist. Back and Next move through them.</li>
+          <li>Once connected, the <b>Main</b> tab opens: the main computer’s songs, Bible, slides and photos (double-click one to show it on its screen), what it shows now with Back and Next, a live picture of its projector and stream, Wallpaper, Hide text, Black and End, the stream’s Auto, Full and Hide, its playlist and its names.</li>
           <li>Right-click a slide show or a photo here for <b>Show on the main computer</b>. Its pictures and videos go across by themselves; edit it here and show it again to update it there.</li>
-          <li>The Bible and songs stay with the main computer, so the two of you never get in each other’s way.</li>
+          <li>The main computer keeps its own songs and Bible: this one shows them and works its screen, with the same keys (← → Space, F8, F9, F10, Esc) while the Main tab is open.</li>
         </ul>
       </fieldset>`;
     if (typed) {
@@ -306,6 +745,7 @@ function paneTeam(p) {
     $('#tmOff', p) &&
       ($('#tmOff', p).onclick = async () => {
         await api.team.disconnect();
+        MV.opened = false;
         setSetting({ team: { ...teamCfg(), connect: false } });
         teamChanged();
       });

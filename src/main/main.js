@@ -284,6 +284,7 @@ function buildMenu() {
         item('Bible', 'mode:bible'),
         item('Media', 'mode:media', 'CmdOrCtrl+3'),
         item('Slides', 'mode:pres', 'CmdOrCtrl+4'),
+        item('Main Computer', 'mode:main', 'CmdOrCtrl+5'),
         { type: 'separator' },
         item('Edit Themes…', 'themes', 'CmdOrCtrl+T'),
         { type: 'separator' },
@@ -439,6 +440,7 @@ ipcMain.handle('team:connect', (_e, c) => team.connect(c));
 ipcMain.handle('team:disconnect', () => team.disconnect());
 ipcMain.handle('team:status', () => team.status());
 ipcMain.handle('team:cmd', (_e, msg) => team.command(msg));
+ipcMain.handle('team:ask', (_e, msg) => team.ask(msg));
 ipcMain.handle('team:sendPres', (_e, pres, mediaById, opts) => team.sendPres(pres, mediaById, opts));
 ipcMain.handle('team:sendMedia', (_e, m, opts) => team.sendMedia(m, opts));
 ipcMain.handle('team:person', (_e, p) => team.addPerson(p));

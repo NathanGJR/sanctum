@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('api', {
     disconnect: invoke('team:disconnect'),
     status: invoke('team:status'),
     cmd: invoke('team:cmd'),
+    ask: invoke('team:ask'),
     sendPres: invoke('team:sendPres'),
     sendMedia: invoke('team:sendMedia'),
     person: invoke('team:person'),

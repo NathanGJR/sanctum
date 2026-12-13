@@ -577,8 +577,11 @@ function groupColor(label, type) {
 // ---------------------------------------------------------------- tabs
 const modeFor = (item) => (item.type === 'bible' ? 'bible' : item.type === 'media' ? 'media' : item.type === 'presentation' ? 'pres' : 'songs');
 function setMode(m) {
-  if (!['songs', 'bible', 'media', 'pres'].includes(m)) return;
+  if (!['songs', 'bible', 'media', 'pres', 'main'].includes(m)) return;
+  if (m === 'main' && !self.teamTabOn?.()) return; // only while this computer helps a main one
   S.mode = m;
+  $('#work').classList.toggle('main-on', m === 'main');
+  if (m === 'main') self.drawMain?.();
   $$('#modeTabs button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
   $$('.mode').forEach((x) => x.classList.toggle('active', x.id === 'mode-' + m));
   placeTabMarker();
@@ -4445,6 +4448,7 @@ const COMMANDS = {
 };
 function runCommand(name) {
   if (name.startsWith('mode:')) return setMode(name.slice(5));
+  if (S.mode === 'main' && self.teamTakes?.(name)) return; // the Main computer tab: keys work the main screen
   return COMMANDS[name]?.();
 }
 api.onCommand(runCommand);
@@ -4479,10 +4483,12 @@ document.addEventListener('keydown', async (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) {
+    if (S.mode === 'main' && e.key === 'Enter' && !e.altKey) self.teamKey?.(e); // add to the main computer's playlist
     if (S.mode === 'bible' && e.key === 'Enter') addBibleSelection();
     return;
   }
   if (/^F\d+$/.test(e.key)) return; // handled by the menu
+  if (S.mode === 'main') return self.teamKey?.(e); // the Main computer tab (team-link.js)
   switch (e.key) {
     case 'ArrowRight':
     case ' ':

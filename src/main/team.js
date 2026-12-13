@@ -54,6 +54,7 @@ async function hello(c, ms = 4000) {
   return data;
 }
 
+const notFound = (e) => /ENOTFOUND|EAI_AGAIN|EAI_NONAME/.test(String(e?.cause?.code || e?.message));
 /** Connect (and stay connected: the event stream comes back by itself after a drop). */
 async function connect(c) {
   disconnect(false);
@@ -63,10 +64,28 @@ async function connect(c) {
   try {
     info = await hello(conn);
   } catch (e) {
-    const msg = e.status ? e.message : reason(e);
-    conn = null;
-    setState({ connected: false, error: msg, name: '' });
-    throw new Error(msg);
+    let err = e;
+    // A Mac can't look up a Windows computer by its bare name (GHCHALIFAX), but it can by GHCHALIFAX.local.
+    if (!e.status && notFound(e) && /^[a-z0-9-]+$/i.test(conn.host) && !/^\d+$/.test(conn.host)) {
+      const local = { ...conn, host: conn.host + '.local' };
+      try {
+        info = await hello(local);
+        conn = local;
+        err = null;
+      } catch (e2) {
+        if (e2.status) err = e2;
+      }
+    }
+    if (err) {
+      const msg = err.status
+        ? err.message
+        : notFound(err)
+          ? `No computer called ${conn.host} was found on this network. Click Find, or type the number address shown on the main computer.`
+          : reason(err);
+      conn = null;
+      setState({ connected: false, error: msg, name: '' });
+      throw new Error(msg);
+    }
   }
   setState({ connected: true, error: '', name: info.name || conn.host, host: conn.host, port: conn.port });
   listen(++generation);
@@ -137,6 +156,8 @@ async function listen(gen) {
 
 const me = () => os.hostname().replace(/\.local$/i, '');
 const command = (msg) => post('/remote/cmd', { from: me(), ...msg }, 8000);
+/** A question for the main computer: a search, its songs, slides and photos, the Bible's books and a chapter. */
+const ask = (msg) => post('/remote/ask', msg, 10000);
 
 /** Every library file a slide show (or a photo or video) uses: pictures, videos, slides, and the photos and videos it names. */
 function filesOf(obj, mediaById) {
@@ -213,4 +234,4 @@ async function find(port = 7780) {
 }
 
 const status = () => state;
-module.exports = { init, connect, disconnect, status, command, sendPres, sendMedia, addPerson, find, filesOf };
+module.exports = { init, connect, disconnect, status, command, ask, sendPres, sendMedia, addPerson, find, filesOf };

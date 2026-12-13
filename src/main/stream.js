@@ -87,7 +87,7 @@ function status() {
   return {
     running: !!server,
     port,
-    clients: clients.size,
+    clients: [...clients].filter((c) => !c.team).length, // vMix and OBS; not a second computer's picture of this screen
     remotes: remotes.size,
     stages: stageScreens().length,
     stageScreens: stageScreens(),
@@ -380,6 +380,7 @@ function handle(req, res) {
     // The overlay reloads itself when Sanctum has been updated, so vMix always runs the new version's page.
     res.write(`event: hello\ndata: ${JSON.stringify({ v: VERSION })}\n\n`);
     if (payload) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    res.team = url.searchParams.get('team') === '1';
     clients.add(res);
     notify();
     req.on('close', () => {

@@ -37,7 +37,7 @@
   function connect() {
     if (events) events.close();
     beat();
-    events = new EventSource('/events');
+    events = new EventSource(new URLSearchParams(location.search).get('team') ? '/events?team=1' : '/events'); // a second computer's picture
     events.onmessage = (e) => {
       beat();
       const p = JSON.parse(e.data);

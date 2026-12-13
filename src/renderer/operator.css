@@ -1143,3 +1143,56 @@ ol.steps { margin: 4px 0 0; padding-left: 20px; color: var(--text-2); line-heigh
 .team-addr .k { display: block; font-size: 11px; color: var(--text-3); margin-bottom: 2px; }
 .team-addr code { font-size: 18px; font-weight: 700; padding: 3px 9px; border-radius: 7px; background: var(--panel-3); user-select: all; }
 .tp-show .mini.primary { background: var(--accent); border-color: var(--accent); color: #2a1b05; }
+
+/* ---------------------------------------------------------------- the Main computer tab (a second computer working the main one) */
+#work.main-on { grid-template-columns: minmax(0, 1fr); }
+#work.main-on #side { display: none; }
+.mv-off { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--live); border-radius: var(--r-lg); background: var(--live-on-bg); color: var(--live-on-text); flex: none; }
+.mv-cols { min-height: 0; }
+.mv-lib { width: 330px; }
+.mv-search { padding: 7px 9px; border-bottom: 1px solid var(--line); flex: none; }
+.mv-search .searchbox.inline input { width: auto; flex: 1; }
+.mv-crumb { padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; flex: none; }
+.mv-crumb .link { font-size: 12px; }
+.mv-lib .list li { cursor: default; }
+.mv-lib .list li .mini { opacity: 0; transition: opacity 0.12s; }
+.mv-lib .list li:hover .mini, .mv-lib .list li.selected .mini { opacity: 1; }
+.mv-lib .list li.verse { align-items: flex-start; }
+.mv-lib .list li.verse .name { white-space: normal; font-weight: 400; line-height: 1.45; }
+.mv-lib .list li .vn { margin-right: 6px; color: var(--text-3); font-weight: 600; font-size: 11px; }
+.mv-lib .list li .mv-nav { color: var(--text-3); flex: none; }
+.mv-lib .list.nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; align-content: start; padding: 8px; }
+.mv-lib .list.nums li { justify-content: center; margin: 0; padding: 8px 0; border: 1px solid var(--line-2); background: var(--card); font-variant-numeric: tabular-nums; }
+.mv-lib .list.nums li:hover { border-color: var(--line-3); }
+.mv-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--input); border: 1px solid var(--line); font-size: 10px; color: var(--text-2); }
+.mv-now-h { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.mv-now-h .k { font-size: 10.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+.mv-now-h b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-now .pane-head { min-height: 50px; }
+.mv-slides { grid-auto-rows: max-content; }
+.mv-slide { padding: 0; text-align: left; }
+#tabMain .led { width: 7px; height: 7px; margin-left: 2px; border-radius: 50%; background: var(--led-off); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4); }
+#tabMain.on .led { background: var(--ok); box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.18), 0 0 8px rgba(52, 211, 153, 0.7); }
+#tabMain.err .led { background: var(--live); }
+.mv-side { width: 372px; flex: none; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.mv-out { flex: none; }
+.mv-mirror { position: relative; overflow: hidden; }
+.mv-mirror iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.mv-mirror.stream { background: repeating-conic-gradient(#20252f 0% 25%, #191d25 0% 50%) 50% / 18px 18px; }
+.mv-who { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-stream { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.mv-stream .k { width: 50px; flex: none; color: var(--text-3); }
+.mv-stream .seg button:disabled, .fkeys button:disabled { opacity: 0.45; pointer-events: none; }
+.mv-note { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-pl { flex: 1; min-height: 120px; }
+.mv-svc { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mvPlaylist li { position: relative; }
+#mvPlaylist li .n { width: 18px; flex: none; text-align: right; color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+#mvPlaylist li .mini { opacity: 0; transition: opacity 0.12s; }
+#mvPlaylist li:hover .mini, #mvPlaylist li.selected .mini { opacity: 1; }
+#mvPlaylist li.live { background: var(--live-on-bg); }
+#mvPlaylist li.live .n { color: var(--live-text); }
+#mvPlaylist li.live::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--live); }
+.mv-more { flex: 1; min-height: 120px; }
+.mv-more .scroll { padding: 10px; }
+.mv-shows, #mvShows { display: flex; flex-direction: column; gap: 4px; }

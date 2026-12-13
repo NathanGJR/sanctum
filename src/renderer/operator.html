@@ -16,6 +16,7 @@
     <button data-mode="bible" title="Bible (Ctrl+2)"><i data-icon="book"></i>Bible</button>
     <button data-mode="media" title="Photos & videos (Ctrl+3)"><i data-icon="image"></i>Media</button>
     <button data-mode="pres" title="Slides: make your own, or import PowerPoint, Keynote & PDF (Ctrl+4)"><i data-icon="presentation"></i>Slides</button>
+    <button data-mode="main" id="tabMain" class="hidden" title="The main computer: open its songs, verses and slides on its screen (Ctrl+5)"><i data-icon="monitor"></i>Main<span class="led"></span></button>
   </nav>
   <button id="topSearch" class="top-search" title="Search songs, lyrics and Bible verses (Ctrl+K)"><i data-icon="search"></i><span>Search songs, lyrics, verses…</span><kbd id="kbdSearch">Ctrl+K</kbd></button>
   <div class="spacer"></div>
@@ -131,6 +132,9 @@
         </div>
       </div>
     </section>
+
+    <!-- The main computer, while this one is a second computer (team-link.js) -->
+    <section class="mode" id="mode-main"></section>
   </div>
 
   <aside id="side">
