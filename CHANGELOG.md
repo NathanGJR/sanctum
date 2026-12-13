@@ -2,6 +2,12 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.7
+
+- **Run the main computer from the second one:** once a second computer connects, a **Main** tab opens on it with everything on the main computer: its songs, Bible, slides and photos (double-click one to show it on the main screen, **+** adds it to its playlist), a search for songs, lyrics and verses, what's on the main screen now with Back and Next, a live picture of its projector and stream, Wallpaper, Hide text, Black and End, and its playlist and names. The arrow keys, Space, F8, F9, F10 and Esc work the main screen while the tab is open.
+- **Switch the stream from the second computer:** Auto, Full or Hide (only the camera), right under the live picture. Update both computers to 1.0.7 for this.
+- **Connecting by name works from a Mac:** typing a Windows computer's name (like GHCHALIFAX) now finds it, and the main computer shows its number address as well.
+
 ## 1.0.6
 
 - **Easier to read song search results:** in Songs → Online, the results no longer sit in grey boxes, so the artist names are clear. Only the song you've picked is highlighted.
