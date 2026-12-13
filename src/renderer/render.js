@@ -277,7 +277,9 @@
     let lo = minSize;
     let hi = maxSize;
     box.style.fontSize = hi + 'px';
-    const fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+    // Words that sit at the bottom (a lower third) spill out of the top, which scrollHeight never counts: measure the words' block too.
+    const inner = box.querySelector(':scope > .tb-inner');
+    const fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1 && (!inner || inner.offsetHeight <= box.clientHeight + 1);
     if (fits()) return hi;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;

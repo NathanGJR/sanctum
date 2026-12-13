@@ -2231,9 +2231,9 @@ function updateStreamPv() {
   streamPv.setStill(!S.settings.previewMotion);
   streamPv.update({ state: lastState, settings: S.settings, strap: streamCfg().strapOn !== 'projector' ? S.strap : null });
 }
-const STREAM_WHAT = { lower: 'lower third', side: 'side by side', pip: 'corner', full: 'full screen', off: 'nothing' };
+const STREAM_WHAT = { lower: 'lower third', small: 'small box', side: 'side by side', pip: 'corner', full: 'full screen', off: 'nothing' };
 // How each kind of thing shows on the stream, changed right from the Stream row (the same as Settings → Live stream)
-const STREAM_TEXT = [['lower', 'Lower third'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
+const STREAM_TEXT = [['lower', 'Lower third'], ['small', 'Small box'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
 const STREAM_PICS = [['pip', 'Corner'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
 const STREAM_KINDS = [['scripture', 'Scripture', STREAM_TEXT], ['lyrics', 'Lyrics', STREAM_TEXT], ['media', 'Photos & videos', STREAM_PICS], ['slides', 'Slides', STREAM_PICS]];
 const STREAM_SAY = Object.fromEntries([...STREAM_TEXT, ...STREAM_PICS].map(([v, l]) => [v, l.toLowerCase()]));
@@ -2255,7 +2255,7 @@ function openStreamLayoutPop(anchor) {
   const draw = () => {
     const cfg = streamCfg();
     const now = lastState?.content ? StreamLayout.kindOf(lastState.content) : null;
-    const cur = (k) => (k === 'scripture' || k === 'lyrics' ? (cfg[k] === 'pip' ? 'lower' : cfg[k]) : cfg[k] === 'lower' ? 'pip' : cfg[k]);
+    const cur = (k) => (k === 'scripture' || k === 'lyrics' ? (cfg[k] === 'pip' ? 'lower' : cfg[k]) : cfg[k] === 'lower' || cfg[k] === 'small' ? 'pip' : cfg[k]);
     el.innerHTML = `<div class="pop-head"><div><div class="pop-title">How the stream shows things</div><div class="pop-sub">Changes reach the stream straight away</div></div><button class="mini" id="slMore">${icon('sliders')}More settings</button></div>
       ${S.streamMode !== 'auto' ? `<div class="sl-note">The stream is on <b>${S.streamMode === 'full' ? 'Full' : 'Hide'}</b> for now, so these apply when it goes back to Auto. <button class="link" id="slAuto">Back to Auto</button></div>` : ''}
       ${STREAM_KINDS.map(
@@ -2278,7 +2278,7 @@ function openStreamLayoutPop(anchor) {
     if ($('#slAuto', el)) $('#slAuto', el).onclick = () => (setStreamMode('auto'), draw());
   };
   draw();
-  el.style.width = '500px';
+  el.style.width = '580px';
   openPop(el, { rect: anchor.getBoundingClientRect() });
 }
 $('#streamWhat').onclick = (e) => openStreamLayoutPop(e.currentTarget);
@@ -3383,8 +3383,8 @@ function paneGeneral(p) {
 const streamCfg = () => ({ ...StreamLayout.DEFAULTS, ...(S.settings.stream || {}) });
 function paneStream(p) {
   const seg = (id, opts) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`;
-  const TEXT = [['lower', 'Lower third'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
-  const PICS = [['pip', 'Corner'], ['side', 'Side by side'], ['full', 'Full screen'], ['off', 'Hide']];
+  const TEXT = STREAM_TEXT;
+  const PICS = STREAM_PICS;
   p.innerHTML = `
     <p class="lead">Put scripture, lyrics, photos and slides on the live stream. vMix (or OBS) on the stream computer opens a page from this computer and lays it over the camera. Whatever goes on the projector reaches the stream at the same moment.</p>
     <fieldset><legend>Connection</legend>
@@ -3403,7 +3403,7 @@ function paneStream(p) {
       <div class="ctl-row"><span>Lyrics</span><div>${seg('stLyrics', TEXT)}</div></div>
       <div class="ctl-row"><span>Photos &amp; videos</span><div>${seg('stMedia', PICS)}</div></div>
       <div class="ctl-row"><span>Slides</span><div>${seg('stSlides', PICS)}</div></div>
-      <div class="ctl-row"><span>Quick setup</span><div><button class="btn" id="stAllLower">${icon('stream')}Lower thirds for lyrics and verses</button><button class="btn" id="stLyrSide">Lyrics side by side</button></div></div>
+      <div class="ctl-row"><span>Quick setup</span><div><button class="btn" id="stAllLower">${icon('stream')}Lower thirds for lyrics and verses</button><button class="btn" id="stAllSmall">Small boxes for lyrics and verses</button><button class="btn" id="stLyrSide">Lyrics side by side</button></div></div>
       <p class="lead" style="margin:6px 0 0">To change it for a moment, use <b>Stream</b> under the projection preview: Automatic, Full screen or Hide (${MODK}Alt+1, 2, 3).</p>
     </fieldset>
     <fieldset><legend>Side by side</legend>
@@ -3421,11 +3421,17 @@ function paneStream(p) {
       <div class="ctl-row"><span>Style</span><div>${seg('stLook', [['bar', 'Full-width bar'], ['box', 'Box']])}</div></div>
       <div class="ctl-row"><span>Text size</span><div>${seg('stSize', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div></div>
       <div class="ctl-row"><span>Position</span><div>${seg('stPlace', [['bottom', 'Bottom'], ['top', 'Top']])}</div></div>
-      <div class="ctl-row"><span>Lyrics</span><div>${seg('stLines', [['2', 'Two lines'], ['0', 'As on the projector']])}<span class="muted">long lines shrink to fit</span></div></div>
+      <div class="ctl-row"><span>Lyrics</span><div>${seg('stLines', [['2', 'Two lines'], ['0', 'As on the projector']])}<span class="muted">long verses and lyrics shrink to fit</span></div></div>
       <div class="ctl-row"><span>Bar colour</span><div class="color-row"><input type="color" id="stBarC"><span class="presets" id="stBarPre">${['#0b1222', '#000000', '#1f2a44', '#3b1f4a', '#123b33', '#5a1e1e']
         .map((c) => `<button class="swatch" data-c="${c}" style="background:${c}" title="${c}"></button>`)
         .join('')}</span></div></div>
       <div class="slider-row"><span>See-through</span><input type="range" id="stBarA" min="20" max="100" step="2"><span class="v" id="stBarAV"></span></div>
+    </fieldset>
+    <fieldset><legend>Small box</legend>
+      <p class="lead" style="margin:0 0 8px">Lyrics or a verse in a box in one corner, so most of the camera picture stays clear. It uses the lower third's colour and see-through. Long ones shrink to fit.</p>
+      <div class="ctl-row"><span>Corner</span><div><div class="corner-grid" id="stSmallCorner"><button data-v="tl" title="Top left"></button><button data-v="tr" title="Top right"></button><button data-v="bl" title="Bottom left"></button><button data-v="br" title="Bottom right"></button></div></div></div>
+      <div class="slider-row"><span>Width</span><input type="range" id="stSmallW" min="22" max="50" step="1"><span class="v" id="stSmallWV"></span></div>
+      <div class="ctl-row"><span>Text size</span><div>${seg('stSmallText', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div></div>
     </fieldset>
     <fieldset><legend>Corner picture</legend>
       <div class="ctl-row"><span>Corner</span><div><div class="corner-grid" id="stCorner"><button data-v="tl" title="Top left"></button><button data-v="tr" title="Top right"></button><button data-v="bl" title="Bottom left"></button><button data-v="br" title="Bottom right"></button></div></div></div>
@@ -3440,7 +3446,7 @@ function paneStream(p) {
   const pv2 = new StreamView($('#stPv2', p));
   const pv3 = new StreamView($('#stPv3', p));
   const set = (patch) => setSetting({ stream: { ...streamCfg(), ...patch } });
-  const segs = { stScripture: 'scripture', stLyrics: 'lyrics', stMedia: 'media', stSlides: 'slides', stLook: 'look', stSize: 'size', stPlace: 'place', stCorner: 'corner', stSide: 'side' };
+  const segs = { stScripture: 'scripture', stLyrics: 'lyrics', stMedia: 'media', stSlides: 'slides', stLook: 'look', stSize: 'size', stPlace: 'place', stCorner: 'corner', stSide: 'side', stSmallCorner: 'smallCorner', stSmallText: 'smallText' };
   for (const [id, key] of Object.entries(segs)) $$(`#${id} button`, p).forEach((b) => (b.onclick = () => set({ [key]: b.dataset.v })));
   $('#stOn', p).onchange = (e) => set({ enabled: e.target.checked });
   $('#stPort', p).onchange = (e) => {
@@ -3454,6 +3460,8 @@ function paneStream(p) {
   $$('#stBarPre .swatch', p).forEach((b) => (b.onclick = () => set({ barColor: b.dataset.c })));
   $('#stBarA', p).oninput = (e) => set({ barOpacity: +e.target.value });
   $('#stAllLower', p).onclick = () => (set({ scripture: 'lower', lyrics: 'lower', lyricLines: 2 }), toast('Lyrics and verses now show as lower thirds on the stream'));
+  $('#stAllSmall', p).onclick = () => (set({ scripture: 'small', lyrics: 'small' }), toast('Lyrics and verses now show in a small box on the stream'));
+  $('#stSmallW', p).oninput = (e) => set({ smallWidth: +e.target.value });
   $('#stLyrSide', p).onclick = () => (set({ lyrics: 'side' }), toast('Lyrics now go side by side with the camera'));
   $('#stSideW', p).oninput = (e) => set({ sideSize: +e.target.value });
   $('#stVmix', p).onchange = (e) => set({ vmixMove: e.target.checked });
@@ -3482,6 +3490,8 @@ function paneStream(p) {
     $('#stBarA', p).value = c.barOpacity;
     $('#stBarAV', p).textContent = c.barOpacity >= 100 ? 'solid' : 100 - c.barOpacity + '% see-through';
     $('#stPipV', p).textContent = c.pipSize + '%';
+    $('#stSmallW', p).value = c.smallWidth;
+    $('#stSmallWV', p).textContent = c.smallWidth + '%';
     $('#stSideW', p).value = c.sideSize;
     $('#stSideWV', p).textContent = c.sideSize + '%';
     $('#stVmix', p).checked = !!c.vmixMove;

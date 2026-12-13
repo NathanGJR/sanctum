@@ -6,6 +6,7 @@
   const { W, H } = Render;
   const { DEFAULTS, decide, sideFraction } = StreamLayout;
   const SIZE = { s: 42, m: 52, l: 64 };
+  const SMALL = { s: 30, m: 36, l: 44 };
   const el = (tag, cls, parent) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -67,6 +68,39 @@
       padLeft: bar ? 0 : 160,
       padRight: bar ? 0 : 160,
       refSize: Math.round(size * 0.52),
+      refPosition: st.refPosition === 'none' ? 'none' : 'below',
+    };
+  }
+
+  /** Lyrics or a verse in a small box in one corner: the words take what height they need (up to nearly half the picture) and shrink past that. */
+  function smallStyle(style, cfg) {
+    const st = { ...Render.DEFAULT_STYLE, ...(style || {}) };
+    const size = SMALL[cfg.smallText] || SMALL.m;
+    const corner = ['tl', 'tr', 'bl', 'br'].includes(cfg.smallCorner) ? cfg.smallCorner : 'br';
+    const top = corner[0] === 't';
+    const left = corner[1] === 'l';
+    const w = Math.round((W * Math.max(22, Math.min(50, +cfg.smallWidth || 34))) / 100);
+    const mx = Math.round(W * 0.026); // the same margins as the corner picture
+    const my = Math.round(H * 0.046);
+    const maxH = Math.round(H * 0.46);
+    return {
+      ...st,
+      fontSize: size,
+      lineHeight: 1.22,
+      valign: top ? 'top' : 'bottom',
+      align: 'center',
+      uppercase: false,
+      color: '#ffffff',
+      shadow: false,
+      outline: 0,
+      box: Math.max(0.2, Math.min(1, (+cfg.barOpacity || 72) / 100)),
+      boxColor: /^#[0-9a-f]{6}$/i.test(cfg.barColor || '') ? cfg.barColor : '#0b1222',
+      dim: 0,
+      padTop: top ? my : H - my - maxH,
+      padBottom: top ? H - my - maxH : my,
+      padLeft: left ? mx : W - mx - w,
+      padRight: left ? W - mx - w : mx,
+      refSize: Math.round(size * 0.62),
       refPosition: st.refPosition === 'none' ? 'none' : 'below',
     };
   }
@@ -179,21 +213,26 @@
 
       const c = state && state.content;
       const st = (state && state.style) || {};
-      const lk = mode === 'lower' ? JSON.stringify([c, st.fontFamily, st.fontWeight, st.italic, st.verseNumbers, st.accent, st.refPosition, cfg.look, cfg.size, cfg.place, cfg.barColor, cfg.barOpacity, cfg.lyricLines]) : null;
+      // A lower third, or the small box in a corner: both lie over the camera in the same layer.
+      const words = mode === 'lower' || mode === 'small';
+      const lk = words ? JSON.stringify([mode, c, st.fontFamily, st.fontWeight, st.italic, st.verseNumbers, st.accent, st.refPosition, cfg.barColor, cfg.barOpacity, ...(mode === 'small' ? [cfg.smallCorner, cfg.smallWidth, cfg.smallText] : [cfg.look, cfg.size, cfg.place, cfg.lyricLines])]) : null;
       if (lk !== this.lowerKey) {
         this.lowerKey = lk;
-        const entering = was !== 'lower';
+        const entering = was !== mode;
+        const small = mode === 'small';
+        const atTop = small ? (cfg.smallCorner || 'br')[0] === 't' : cfg.place === 'top';
         this.swap(
           this.lowerLayer,
           lk &&
             ((node) => {
-              node.classList.add('sv-lower', cfg.look === 'box' ? 'box' : 'bar');
-              if (entering) node.classList.add('sv-anim-lower', cfg.place === 'top' ? 'top' : 'bottom');
+              node.classList.add('sv-lower', small ? 'small' : cfg.look === 'box' ? 'box' : 'bar');
+              if (entering) node.classList.add('sv-anim-lower', atTop ? 'top' : 'bottom');
               const content = { ...c };
               if (content.style !== 'bible') delete content.footer; // no song credit line in a lower third
-              if (content.style !== 'bible' && lyricRows(cfg, content) === 2) content.text = twoLines(content.text);
+              if (small) delete content.columns; // one version only: the box is narrow
+              if (!small && content.style !== 'bible' && lyricRows(cfg, content) === 2) content.text = twoLines(content.text);
               node.style.setProperty('--bar-accent', st.accent || '#f2c16b');
-              Render.renderStatic(node, { content, style: lowerStyle(st, cfg, content) }, { bgColor: 'transparent' }, { noDim: true });
+              Render.renderStatic(node, { content, style: small ? smallStyle(st, cfg) : lowerStyle(st, cfg, content) }, { bgColor: 'transparent' }, { noDim: true });
             }),
           ms
         );
@@ -271,7 +310,8 @@
       const place = () => {
         const hb = this.host.getBoundingClientRect();
         if (!hb.height) return;
-        const bar = mode === 'lower' && (cfg.place === 'top') === atTop ? [...this.lowerLayer.querySelectorAll('.tb-inner')].pop() : null;
+        const wordsTop = mode === 'small' ? (cfg.smallCorner || 'br')[0] === 't' : cfg.place === 'top';
+        const bar = (mode === 'lower' || mode === 'small') && wordsTop === atTop ? [...this.lowerLayer.querySelectorAll('.tb-inner')].pop() : null;
         const r = bar && bar.getBoundingClientRect();
         const v = r && r.height ? (atTop ? ((r.bottom - hb.top) / hb.height) * 100 : ((hb.bottom - r.top) / hb.height) * 100) + 2.2 : 7.4;
         this.strapLayer.style.setProperty(atTop ? '--strap-top' : '--strap-bottom', v.toFixed(2) + '%');

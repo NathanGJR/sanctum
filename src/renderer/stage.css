@@ -122,6 +122,9 @@
 .sv-lower.bar .tb-inner { align-self: stretch; }
 .sv-lower.bar .tb-inner.boxed { padding: 24px 220px; border-radius: 0; }
 .sv-lower .verse-ref.below { margin-top: .9em; }
+.sv-lower.small .tb-inner { align-self: stretch; }
+.sv-lower.small .tb-inner.boxed { padding: 22px 30px; border-radius: 12px; }
+.sv-lower.small .verse-ref.below { margin-top: .7em; }
 .sv-pip { position: absolute; aspect-ratio: 16 / 9; background: #000; overflow: hidden;
   border-radius: .55cqw; box-shadow: 0 .4cqw 2.2cqw rgba(0,0,0,.55); outline: .12cqw solid rgba(255,255,255,.75); }
 .sv-pip .sv-pip-stage { position: absolute; inset: 0; }
@@ -133,7 +136,7 @@
 
 /* ---------- Stream: lower-third bar accent and name captions ---------- */
 .sv-lower.bar .tb-inner.boxed { box-shadow: inset 0 .28cqh 0 var(--bar-accent, #f2c16b); }
-.sv-lower.box .tb-inner.boxed { box-shadow: inset .3cqw 0 0 var(--bar-accent, #f2c16b), 0 1cqh 3cqh rgba(0,0,0,.35); }
+.sv-lower.box .tb-inner.boxed, .sv-lower.small .tb-inner.boxed { box-shadow: inset .3cqw 0 0 var(--bar-accent, #f2c16b), 0 1cqh 3cqh rgba(0,0,0,.35); }
 .sv-straps { pointer-events: none; }
 /* Name caption. Style, place, size, font, colours and animation come from Settings → Names on the stream. */
 .sv-strap {
