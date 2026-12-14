@@ -175,6 +175,23 @@
 .sv-strap.anim-wipe.out.at-br, .sv-strap.anim-wipe.out.at-tr { transform: translate3d(4cqw,0,0); clip-path: inset(0 0 0 100%); }
 .sv-strap.anim-wipe.out.at-bc { transform: none; clip-path: inset(0 50% 0 50%); }
 .sv-strap.anim-rise.out { transform: translate3d(0,3cqh,0); }
+/* ---------- Stream, portrait (/overlay?shape=portrait): an upright 1080×1920 picture for phones ---------- */
+.sv-host.portrait .sv-lower.bar .tb-inner.boxed { padding: 26px 56px; }
+.sv-host.portrait .sv-lower.box .tb-inner.boxed { padding: 24px 40px; }
+.sv-side.bottom { left: 0; right: 0; top: auto; bottom: 0; box-shadow: 0 -.6cqh 2.4cqh rgba(0,0,0,.45); }
+.sv-side.bottom.out { transform: translate3d(0,102%,0); }
+.sv-side.bottom::after { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: .22cqh; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); }
+.sv-host.portrait .sv-pip { border-radius: 1cqw; outline-width: .25cqw; }
+.sv-host.portrait .sv-pip.br { right: 4.5%; bottom: 20%; }
+.sv-host.portrait .sv-pip.bl { left: 4.5%; bottom: 20%; }
+.sv-host.portrait .sv-pip.tr { right: 4.5%; top: 10%; }
+.sv-host.portrait .sv-pip.tl { left: 4.5%; top: 10%; }
+.sv-host.portrait .sv-strap { left: 4.5%; max-width: 91%; }
+.sv-host.portrait .sv-strap.at-br, .sv-host.portrait .sv-strap.at-tr { left: auto; right: 4.5%; }
+.sv-host.portrait .sv-strap.at-bc { left: 0; right: 0; }
+.sv-host.portrait .sv-strap-name { font-size: calc(2.5cqh * var(--k)); }
+.sv-host.portrait .sv-strap-role { font-size: calc(1.45cqh * var(--k)); }
+.sv-host.portrait .sv-strap.nocaps .sv-strap-role { font-size: calc(1.6cqh * var(--k)); }
 .sv-strap.anim-rise.out.at-tl, .sv-strap.anim-rise.out.at-tr { transform: translate3d(0,-3cqh,0); }
 
 /* Background behind black (F10) or the wallpaper (F8): held still until it shows again. */

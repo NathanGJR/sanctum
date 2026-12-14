@@ -377,15 +377,40 @@ function songSections(lyrics) {
     } else cur.blocks[cur.blocks.length - 1].push(line.trim());
   }
   sections.forEach((s) => (s.blocks = s.blocks.filter((b) => b.length)));
-  return sections.filter((s) => s.blocks.length);
+  // Several songs in one (a medley): a header with no words of its own straight before another header names the song
+  // that follows ([Way Maker], then [Verse 1]…), and its slides are grouped under that name. In a medley, a song can
+  // also have no parts ([Amazing Grace], then its words): any header that is not a part's name starts a song.
+  let song = '';
+  const out = sections.filter((s, i) => {
+    const named = s.label && !PART_RE.test(s.label);
+    if (!s.blocks.length) {
+      if (named && sections[i + 1]) song = s.label;
+      return false;
+    }
+    if (song && named) song = s.label;
+    if (song) s.song = song;
+    return true;
+  });
+  if (out.some((s) => s.song)) out.forEach((s) => !s.song && s.label && !PART_RE.test(s.label) && (s.song = s.label)); // the first song, before any other name
+  return out;
 }
+/** A song part's name (Verse 1, Final Chorus, Chorus x2, Bridge - Men, V1, C…), as opposed to a song's name in a
+ * medley: a part word only counts when nothing but a number or a note follows it, so [Break Every Chain] is a song. */
+const PART_RE = new RegExp(
+  '^((final|last|first|double|repeat|extended|soft|big)\\s+)?' +
+    '(verse|chorus|pre-?chorus|bridge|tag|intro|outro|ending|refrain|interlude|vamp|hook|coda|instrumental|turnaround|break|spontaneous|ad[ -]?lib|key\\s*change|modulation|response|call)' +
+    '(\\s*\\d+[a-z]?\\b.*|\\s*[x×]\\s*\\d+.*|\\s*[-–—:(/].*|\\s+(men|women|ladies|all|choir|solo|leader|again|twice|repeat)\\b.*)?$' +
+    '|^(men|women|ladies|all|choir|solo|leader|everyone)$|^[a-z]{1,2}\\d*$',
+  'i'
+);
 function abbrevLabel(label) {
   const words = label.replace(/[^\w\s-]/g, '').split(/[\s-]+/).filter(Boolean);
   return words.map((w) => (/^\d+$/.test(w) ? w : w[0])).join('').toUpperCase();
 }
 function songSlides(song, background, style, { title = false } = {}) {
   let sections = songSections(song.lyrics);
-  if (song.arrangement && song.arrangement.trim()) {
+  // A part order (V1 C V2 C) can't tell one song's chorus from the next in a medley: a medley goes in the order written.
+  if (song.arrangement && song.arrangement.trim() && !sections.some((s) => s.song)) {
     const byKey = new Map();
     sections.forEach((s) => {
       byKey.set(s.label.toUpperCase(), s);
@@ -404,7 +429,7 @@ function songSlides(song, background, style, { title = false } = {}) {
       const chunks = [];
       if (n > 0) for (let i = 0; i < block.length; i += n) chunks.push(block.slice(i, i + n));
       else chunks.push(block);
-      chunks.forEach((ch) => slides.push({ label: sec.label, content: { kind: 'text', style: 'lyrics', text: ch.join('\n') }, background, style }));
+      chunks.forEach((ch) => slides.push({ label: sec.label, ...(sec.song ? { song: sec.song } : {}), content: { kind: 'text', style: 'lyrics', text: ch.join('\n') }, background, style }));
     });
   });
   if (slides.length && song.showCredit) {
@@ -1109,6 +1134,7 @@ function renderView(m) {
   if (m === 'songs') {
     renderSongHead();
     renderCards($('#songCards'), S.view.songs, S.settings.cardMode === 'pics', 'Select a song on the left, or a song in the playlist.');
+    renderJump();
     renderThemeStrip('song');
     renderSongs();
   } else if (m === 'pres') {
@@ -1128,7 +1154,20 @@ function renderCards(box, v, pics, emptyText) {
     box.innerHTML = `<div class="empty"><b>No slides</b>Check the lyrics or the file.</div>`;
     return;
   }
+  // A medley: each song's slides start under its name, which stays at the top while its slides scroll past.
+  const medley = v.slides.some((s) => s.song);
+  box.classList.toggle('medley', medley);
+  let songNow = null;
   v.slides.forEach((slide, i) => {
+    if (medley && !slide.title && (slide.song || '') !== songNow) {
+      songNow = slide.song || '';
+      const n = v.slides.filter((s) => (s.song || '') === songNow && !s.title).length;
+      const d = document.createElement('div');
+      d.className = 'song-div';
+      d.innerHTML = `<b>${esc(songNow || itemTitle(v.item))}</b><span>${plural(n, 'slide')}</span>`;
+      d.onclick = () => jumpTo(box, v, i);
+      box.appendChild(d);
+    }
     const c = document.createElement('div');
     c.className = 'card';
     let body;
@@ -1162,7 +1201,7 @@ function renderCards(box, v, pics, emptyText) {
   });
   markCards(box, v);
 }
-function markCards(box, v) {
+function markCards(box, v, block = 'nearest', target = null) {
   if (!v) return;
   const cards = $$('.card', box);
   const liveHere = S.live?.item === v.item;
@@ -1171,8 +1210,179 @@ function markCards(box, v) {
     c.classList.toggle('live', live);
     c.classList.toggle('cursor', !live && v.cursor === i);
   });
-  const target = cards[liveHere ? S.live.index : v.cursor];
-  target?.scrollIntoView({ block: 'nearest' });
+  cards[target ?? (liveHere ? S.live.index : v.cursor)]?.scrollIntoView({ block });
+  if (box.id === 'songCards') markJump(v);
+}
+/** Go to a slide from the jump bar or a song's name: it moves to the top of the list and shows in the Preview. */
+function jumpTo(box, v, i) {
+  v.cursor = i;
+  markCards(box, v, 'start', i);
+  cue(v.item, i, v.slides);
+}
+
+// ---------------------------------------------------------------- song jump bar and "find a line"
+// Long songs and medleys: a bar above the slides with every part (grouped under each song's name in a medley), and a
+// box to find a line by typing a few of its words.
+/** The parts of a song in order: [{ i (first slide), end (last slide), label, song }]. */
+function songStops(slides) {
+  const stops = [];
+  slides.forEach((s, i) => {
+    if (s.title) return;
+    const last = stops[stops.length - 1];
+    if (last && last.end === i - 1 && last.label === s.label && last.song === (s.song || '')) last.end = i;
+    else stops.push({ i, end: i, label: s.label || '', song: s.song || '' });
+  });
+  return stops;
+}
+const firstWords = (text, n = 3) => {
+  const w = String(text || '').split(/\s+/).filter(Boolean);
+  return w.slice(0, n).join(' ') + (w.length > n ? '…' : '');
+};
+function renderJump() {
+  const bar = $('#songJump');
+  const v = S.view.songs;
+  const parts = $('.jb-parts', bar);
+  closeSongFind(false);
+  if (!v || v.slides.length < 2) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  const stops = songStops(v.slides);
+  const named = stops.some((s) => s.label || s.song);
+  let html = '';
+  let song = null;
+  if (named && stops.length > 1)
+    stops.forEach((st) => {
+      if (st.song !== song) {
+        song = st.song;
+        if (song) html += `<button class="jb-song" data-i="${st.i}" title="Go to ${esc(song)}">${esc(song)}</button>`;
+      }
+      const name = st.label && st.label !== st.song ? st.label : firstWords(v.slides[st.i].content.text); // a song with no parts: its first words
+      const short = st.label && PART_RE.test(st.label) ? abbrevLabel(st.label) : name;
+      html += `<button class="jb-part${short.length > 4 ? ' long' : ''}" data-i="${st.i}" data-end="${st.end}" style="--g:${groupColor(st.label, 'song')}" title="${esc(name)}: ${esc(firstWords(v.slides[st.i].content.text, 8))}">${esc(short)}</button>`;
+    });
+  parts.innerHTML = html || `<span class="jb-none">Type a few words of a line to find it in this song.</span>`;
+  $$('button', parts).forEach((b) => {
+    b.onclick = () => jumpTo($('#songCards'), v, +b.dataset.i);
+    b.ondblclick = () => goLive(v.item, +b.dataset.i, v.slides);
+  });
+  markJump(v);
+}
+function markJump(v) {
+  const bar = $('#songJump');
+  if (!bar || S.view.songs !== v) return;
+  const live = S.live?.item === v.item ? S.live.index : -1;
+  $$('.jb-part', bar).forEach((b) => {
+    const a = +b.dataset.i;
+    const z = +b.dataset.end;
+    const on = live >= a && live <= z;
+    b.classList.toggle('live', on);
+    b.classList.toggle('cursor', !on && v.cursor >= a && v.cursor <= z);
+  });
+  // Keep the part on screen in view when the bar has more parts than fit.
+  const parts = $('.jb-parts', bar);
+  const b = $('.jb-part.live', parts) || $('.jb-part.cursor', parts);
+  if (b && parts.scrollHeight > parts.clientHeight + 2) {
+    const top = b.offsetTop - parts.offsetTop;
+    if (top < parts.scrollTop || top + b.offsetHeight > parts.scrollTop + parts.clientHeight) parts.scrollTop = top - 4;
+  }
+}
+/** Find a line: the slides with all the typed words light up; the next one after the slide on screen is picked. */
+const SF = { saved: null, hits: [], at: -1 };
+function songFindRun() {
+  const v = S.view.songs;
+  const inp = $('#songFindIn');
+  const box = $('#songCards');
+  const words = queryWords(inp.value);
+  const cards = $$('.card', box);
+  SF.hits = v && words.length ? v.slides.map((s, i) => (hasAll(normTxt(s.content.text), words) ? i : -1)).filter((i) => i >= 0) : [];
+  cards.forEach((c, i) => c.classList.toggle('found', SF.hits.includes(i)));
+  $('#songJump').classList.toggle('none', !!words.length && !SF.hits.length);
+  if (!SF.hits.length) {
+    SF.at = -1;
+    $('#songFindN').textContent = words.length ? 'No match' : '';
+    cards.forEach((c) => c.classList.remove('found-now'));
+    return;
+  }
+  // Start from the slide on screen: the choir is more likely to be heading for what comes next.
+  const from = S.live?.item === v.item ? S.live.index : SF.saved?.cursor ?? 0;
+  const k = SF.hits.findIndex((i) => i >= from);
+  songFindPick(k < 0 ? 0 : k);
+}
+function songFindPick(k) {
+  const v = S.view.songs;
+  if (!v || !SF.hits.length) return;
+  SF.at = (k + SF.hits.length) % SF.hits.length;
+  const i = SF.hits[SF.at];
+  $$('.card', $('#songCards')).forEach((c, j) => c.classList.toggle('found-now', j === i));
+  $('#songFindN').textContent = SF.hits.length > 1 ? `${SF.at + 1} of ${SF.hits.length}` : '1 match';
+  v.cursor = i;
+  markCards($('#songCards'), v, 'center', i);
+  cue(v.item, i, v.slides);
+}
+/** Where things were before the search, for Esc. Kept as soon as the search starts, not only when the box gets the focus. */
+function saveSongFind() {
+  const v = S.view.songs;
+  if (v && !SF.saved) SF.saved = { item: v.item, cursor: v.cursor, cue: S.cue };
+}
+function openSongFind(first = '') {
+  const inp = $('#songFindIn');
+  if (!S.view.songs || $('#songJump').classList.contains('hidden')) return;
+  saveSongFind();
+  inp.focus();
+  if (first) {
+    inp.value = first;
+    songFindRun();
+  }
+}
+/** restore: Esc puts the Preview and the highlighted slide back as they were. */
+function closeSongFind(restore) {
+  const inp = $('#songFindIn');
+  if (!inp) return;
+  const v = S.view.songs;
+  if (restore && SF.saved && v && SF.saved.item === v.item) {
+    v.cursor = SF.saved.cursor;
+    S.cue = SF.saved.cue;
+    renderCue();
+    markCards($('#songCards'), v);
+  }
+  SF.saved = null;
+  SF.hits = [];
+  SF.at = -1;
+  inp.value = '';
+  $('#songFindN').textContent = '';
+  $('#songJump').classList.remove('none');
+  $$('#songCards .card').forEach((c) => c.classList.remove('found', 'found-now'));
+  if (document.activeElement === inp) inp.blur();
+}
+{
+  const inp = $('#songFindIn');
+  inp.onfocus = saveSongFind;
+  inp.oninput = () => {
+    saveSongFind();
+    songFindRun();
+  };
+  inp.onkeydown = (e) => {
+    const v = S.view.songs;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Tab' && SF.hits.length)) {
+      e.preventDefault();
+      songFindPick(SF.at + (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      const i = SF.hits[SF.at];
+      SF.saved = null;
+      closeSongFind(false);
+      if (v && i != null) goLive(v.item, i, v.slides);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSongFind(true);
+    }
+  };
+  // Clicking elsewhere (a slide, say) ends the search and keeps what was picked.
+  inp.onblur = () => setTimeout(() => document.activeElement !== inp && inp.value && closeSongFind(false), 150);
 }
 function renderMarks() {
   markCue();
@@ -3543,6 +3753,7 @@ function renderStreamStatus() {
   const hosts = st.hosts.length ? st.hosts : ['localhost'];
   const rows = [...hosts.slice(0, 3).map((h) => ['Overlay' + (hosts.length > 1 ? ` (${h})` : ''), `http://${h}:${st.port}/overlay`]), ['Projector copy', `http://${hosts[0]}:${st.port}/full`]];
   if (st.name) rows.push(['Overlay, by name', `http://${st.name}:${st.port}/overlay`], ['Projector copy, by name', `http://${st.name}:${st.port}/full`]);
+  rows.push(['Portrait, for phones', `http://${st.name || hosts[0]}:${st.port}/overlay?shape=portrait`]);
   urls.innerHTML =
     rows.map(([what, url]) => `<div class="url-row"><span class="what">${esc(what)}</span><code>${esc(url)}</code><button class="btn" data-copy="${esc(url)}">${icon('copy')}Copy</button></div>`).join('') +
     (st.name ? `<p class="lead" style="margin:6px 0 0">The number address can change when the router restarts, and then vMix goes blank. The <b>by name</b> address stays the same, so once it works in vMix you never need to change it again. Always start it with <b>http://</b>, not https://.</p>` : '');
@@ -3845,7 +4056,7 @@ function paneData(p) {
       <p class="lead" style="margin:0">Converters found on this computer: <b id="convList">checking…</b>. If none is listed, install the free LibreOffice, or save the presentation as a PDF and import that.</p>
     </fieldset>
     <fieldset><legend>Writing lyrics</legend>
-      <ul class="tips"><li>Start each part with a header: <code>[Verse 1]</code>, <code>[Chorus]</code>, <code>[Bridge]</code>.</li><li>A blank line starts a new slide.</li><li>An order like <code>V1 C V2 C B C</code> repeats parts without typing them again.</li></ul>
+      <ul class="tips"><li>Start each part with a header: <code>[Verse 1]</code>, <code>[Chorus]</code>, <code>[Bridge]</code>.</li><li>A blank line starts a new slide.</li><li>An order like <code>V1 C V2 C B C</code> repeats parts without typing them again.</li><li>Several songs in one (a medley): put each song's name in brackets before its parts, like <code>[Way Maker]</code> then <code>[Verse 1]</code>. The slides are grouped under each name, and the bar above them jumps to any song or part.</li></ul>
     </fieldset>
     <fieldset><legend>Remove Sanctum from this computer</legend>
       <p class="lead" id="unText">Checking…</p>
@@ -4555,6 +4766,11 @@ document.addEventListener('keydown', async (e) => {
       openVersePop(e.key); // a pop-up asks for the book, then the chapter, then the verse
     }
     return;
+  }
+  // Songs: typing finds a line in the open song (a medley, or a choir that goes back to an earlier part).
+  if (S.mode === 'songs' && S.view.songs && e.key.length === 1 && /\p{L}/u.test(e.key)) {
+    e.preventDefault();
+    return openSongFind(e.key);
   }
   if (/^[1-9]$/.test(e.key)) {
     const v = curView();

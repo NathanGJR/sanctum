@@ -1,6 +1,7 @@
 // Live-stream overlay for vMix (Web Browser input) and OBS (Browser Source).
 // A small web server on the church network: the stream computer opens
 //   http://<this computer>:<port>/overlay  — transparent lower thirds and a picture-in-picture corner
+//   http://<this computer>:<port>/overlay?shape=portrait — the same laid out upright (1080×1920), for phone streams
 //   http://<this computer>:<port>/full     — an exact copy of the projector
 //   http://<this computer>:<port>/remote  — the phone remote for preachers (needs the PIN from Settings)
 //   http://<this computer>:<port>/stage   — the stage display: the words now and next, for the band and the preacher
@@ -258,7 +259,7 @@ function readJson(req, max, cb) {
 }
 function handleTeam(req, res, p, url) {
   // "Is Sanctum here?" — asked while a second computer looks for this one, so it needs no PIN (and a wrong one is not counted)
-  if (p === '/team/ping') return json(res, 200, { sanctum: true, name: os.hostname().replace(/\.local$/i, ''), remote: !!remote.pin() });
+  if (p === '/team/ping') return json(res, 200, { sanctum: true, name: os.hostname().replace(/\.local$/i, ''), remote: !!remote.pin(), portrait: true }); // portrait: /overlay?shape=portrait works
   const bad = pinProblem(req, req.headers['x-pin']);
   if (bad) {
     req.resume();
