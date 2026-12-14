@@ -2,6 +2,16 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.0.9
+
+- **Long songs show their words again:** in a song with many slides (a choir's medley, say), the slides were squeezed until only "Verse 1", "Chorus" showed and the words were hidden. Every slide now keeps its words, and the list scrolls.
+- **Medleys, several songs in one:** put each song's name in brackets before its parts, like **[Amazing Grace]** then **[Verse 1]**. The slides are grouped under each song's name, and the name stays at the top while its slides scroll past. A part order like V1 C V2 C is ignored in a medley, so no song's verses or choruses get lost.
+- **Jump to any part:** a bar above a song's slides lists its parts (grouped by song in a medley). Click one to go to it; double-click shows it.
+- **Find a line:** in the Songs tab, just start typing a few words the choir is singing. The slide with them is picked and shown in the Preview. ↑ ↓ go through the matches, Enter shows it, and Esc puts things back as they were.
+- **A portrait stream overlay for phones:** add **?shape=portrait** to the overlay address (Settings → Live stream has it ready to copy) and the lyrics, verses, pictures and names are laid out for an upright 1080×1920 picture, for Instagram and other phone streams. The words are bigger for the narrow picture and stay clear of the top and bottom of the screen, where phones show the account name and comments. Side by side becomes a panel across the bottom, and full screen lays the words out upright.
+- **Words never run into the edge of their box:** a long line in the small box or the lower third now shrinks a little more instead of touching the edge.
+- A name caption shown with a lower third now always sits the same small gap above it.
+
 ## 1.0.8
 
 - **Long verses and lyrics fit the lower third:** when a slide has too many words for the bar on the stream, the text now gets smaller until it all fits. Before, the top lines ran off the top of the bar.
