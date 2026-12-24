@@ -2,6 +2,15 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.1.0
+
+- **Quick announcements:** need someone to move their car? Click **Announce** in the toolbar (⌘/Ctrl+Shift+A), pick **Move a car**, **Lights on**, **Parent needed**, **Found item** or **Silence phones**, or type your own, and press Enter. It shows on the projector straight away.
+- **Never on the live stream:** an announcement goes only to the projector, whatever the stream is showing. The overlay, the portrait overlay and the projector copy never get it. (If vMix takes its picture from the projector itself, by a cable, a screen capture or a camera pointed at the screen, that picture does show it.)
+- **It doesn't cover the words:** choose a bar at the top or bottom, or the full screen. Lyrics, slides and names move over to make room for a bar.
+- **It goes away by itself** after 15 seconds, 30 seconds or a minute, or stays until you click **Take down**. A black screen (F10) takes it down too.
+- **From the second computer:** Announce there puts it on the main computer's projector. Update both computers to 1.1.0 for this.
+- The **Projector** and **Stream** buttons in the toolbar are no longer cut short. To make room, **Quick slide** is just its icon on most screens.
+
 ## 1.0.9
 
 - **Long songs show their words again:** in a song with many slides (a choir's medley, say), the slides were squeezed until only "Verse 1", "Chorus" showed and the words were hidden. Every slide now keeps its words, and the list scrolls.
