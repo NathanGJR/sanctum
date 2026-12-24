@@ -88,7 +88,7 @@ Sanctum can send what's on the projector to your stream computer. People watchin
 
 1. **Settings → Live stream (vMix)** → tick *Send to the stream computer*. Two addresses appear, for example `http://192.168.1.20:7780/overlay`.
 2. In vMix: **Add Input → Web Browser**, paste the *Overlay* address, size 1920 × 1080. Put it on an **Overlay** channel above the camera. The page's background is see-through, so no keying is needed. In OBS, use a *Browser Source*.
-3. Optional: add a second Web Browser input with the *Projector copy* address (`/full`). It's an exact copy of the projector, for announcements or sermon slides.
+3. Optional: add a second Web Browser input with the *Projector copy* address (`/full`). It's a copy of the projector, for sermon slides or notices. Quick announcements (below) are left out of it.
 
 For each kind of item (scripture, lyrics, photos and videos, slides) you choose *Lower third / Corner*, *Full screen* or *Hide*. You can also set the bar or box style, the text size, top or bottom, and which corner and how big. To change the stream for a moment, use **Stream: Auto / Full / Hide** under the projection preview (⌘/Ctrl+Alt+1, 2, 3). The **Stream** tab above the preview shows what viewers see, and the toolbar shows when vMix is connected.
 
@@ -103,6 +103,15 @@ Changes reach the stream as they happen; nothing is polled. Stream videos stay i
 **Settings → Names**: add the preacher and the worship leader (name and role). A caption — *Pastor James Mensah · PREACHING* — comes in on the projector and over the stream's camera for 8 seconds (adjustable, or until hidden), above any lower third. *Show on* picks the projector and the stream, or only one of them. Show it from **Names** under the projection preview or from the phone remote, or let it come up by itself when the first song starts (worship leader) or with the first scripture (preacher).
 
 **Caption design** (same page): the style (accent edge, rounded, underline, two-tone or text only), where it sits (lower left, middle or right, or upper left or right), size, font, box colour and how solid it is (or the lower-third colour), accent colour (or the theme's), name colour, role in capitals, and how it comes in (wipe, rise or fade). The preview plays every change, with or without a verse below it, and a caption already on the stream changes straight away.
+
+## Quick announcements
+
+**Announce** (toolbar, or ⌘/Ctrl+Shift+A) puts a short message in front of the people in the room: *Please move your car: silver Corolla, ABC 123*. Pick a starter (move a car, lights on, parent needed, found item, silence phones) or type your own, and press Enter.
+
+- It shows as a bar at the top or bottom, or on the full screen, over whatever is up. The words and slides move over so a bar never covers them. It goes away after 15 seconds, 30 seconds or a minute, or stays until you take it down. A black screen (F10) takes it down too.
+- **It never goes to the live stream**, whatever the stream is showing. It is sent to the projector window only; the overlay, the portrait overlay and the *Projector copy* address never receive it. (If vMix takes its picture from the projector itself, by a cable, a screen capture or a camera pointed at the wall, that picture shows it.)
+- On a second computer that is connected to the main one, **Announce** puts it on the main computer's projector.
+- `npm run test:announce` checks all of this in the real app.
 
 ## Phone remote and clickers
 

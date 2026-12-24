@@ -5,6 +5,7 @@
 <title>Sanctum</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="announce.css">
 <link rel="stylesheet" href="operator.css">
 </head>
 <body>
@@ -23,7 +24,8 @@
   <button id="btnListen" class="tb-btn listen-btn" title="Listen for Bible verses (Ctrl+L) — say “John three sixteen”"><i data-icon="mic"></i><span class="lbl">Listen</span></button>
   <button id="btnTeam" class="tb-btn team-btn hidden" title="The main computer this one helps"><span class="led"></span><span class="tb-txt">Main computer</span></button>
   <button id="btnHub" class="tb-btn hub-btn"><i data-icon="inbox"></i><span class="tb-txt">Hub</span><span class="hub-count" id="hubCount"></span></button>
-  <button id="btnStage" class="tb-btn stage-btn hidden"><i data-icon="message"></i><span class="tb-txt">Stage message</span></button>
+  <button id="btnAnnounce" class="tb-btn ann-btn"><i data-icon="megaphone"></i><span class="tb-txt">Announce</span></button>
+  <button id="btnStage" class="tb-btn stage-btn hidden"><i data-icon="message"></i><span class="tb-txt">Stage<span class="tb-more"> message</span></span></button>
   <button id="btnQuick" class="tb-btn" title="Make a slide right now (Ctrl+Shift+N)"><i data-icon="type"></i><span class="tb-txt">Quick slide</span></button>
   <button id="btnThemes" class="tb-btn" title="Edit themes (Ctrl+T)"><i data-icon="palette"></i><span class="tb-txt">Themes</span></button>
   <button id="btnSettings" class="tb-btn" title="Settings"><i data-icon="sliders"></i><span class="tb-txt">Settings</span></button>
@@ -180,6 +182,7 @@
         <button id="btnEnd" title="End the presentation (Esc)"><kbd>Esc</kbd>End</button>
       </div>
       <div class="proj-info">
+        <div class="row hidden" id="annRow"><span class="k">Announcing</span><span class="v" id="annWhat"></span><span class="ann-left" id="annLeft"></span><button class="mini" id="annStop" title="Take the announcement off the projector now"><i data-icon="x"></i>Take down</button></div>
         <div class="row"><span class="k">Next</span><span class="v" id="nextLabel">—</span></div>
         <div class="row"><span class="k">Background</span><span class="v" id="liveBgName">—</span><button class="link" id="liveBgChange">Change…</button></div>
         <div class="row" id="streamRow" title="What the live stream shows right now. Automatic follows Settings → Live stream."><span class="k">Stream</span><div class="seg small" id="streamMode"><button data-m="auto" class="active" title="Follow Settings → Live stream (Ctrl+Alt+1)">Auto</button><button data-m="full" title="Show the whole slide on the stream (Ctrl+Alt+2)">Full</button><button data-m="off" title="Hide everything on the stream (Ctrl+Alt+3)">Hide</button></div><span class="spacer"></span><button class="mini" id="btnNames" title="Show a name on the stream — the preacher or the worship leader"><i data-icon="user"></i>Names</button></div>
@@ -199,6 +202,7 @@
 <script src="render.js"></script>
 <script src="../shared/streamlayout.js"></script>
 <script src="streamview.js"></script>
+<script src="announce-view.js"></script>
 <script src="operator.js"></script>
 <script src="importers.js"></script>
 <script src="pptx-import.js"></script>
@@ -208,6 +212,7 @@
 <script src="hub-link.js"></script>
 <script src="song-finder.js"></script>
 <script src="team-link.js"></script>
+<script src="announce-link.js"></script>
 <script src="verse-pop.js"></script>
 </body>
 </html>

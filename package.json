@@ -12,6 +12,7 @@
     "web": "node build/web.js",
     "hub": "node build/hub.js",
     "test:hub": "node test/hub-sql.js",
+    "test:announce": "node test/announce.js",
     "perf": "electron test/perf.js",
     "icon": "electron build/make-icon.js",
     "release": "node build/release.js"

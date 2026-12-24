@@ -86,6 +86,7 @@ const ICONS = {
   computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   sliders: '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
@@ -826,6 +827,7 @@ async function endPresentation(showWall = true) {
 }
 async function toggle(flag) {
   S[flag] = !S[flag];
+  if (flag === 'black' && S.black) self.hideAnnounce?.(); // black means nothing at all on the projector
   await pushLive();
   updateToggles();
 }
@@ -3604,7 +3606,8 @@ function paneStream(p) {
       <ol class="steps">
         <li>In vMix: <b>Add Input → Web Browser</b>. Paste the <b>Overlay</b> address and set the size to 1920 × 1080.</li>
         <li>Put that input on an <b>Overlay</b> channel (1–4) above the camera and switch it on. Its background is see-through.</li>
-        <li>For an exact copy of the projector (announcements, sermon slides), add a second Web Browser input with the <b>Projector copy</b> address.</li>
+        <li>For a copy of the projector (sermon slides, notices), add a second Web Browser input with the <b>Projector copy</b> address.</li>
+        <li>Quick announcements (<b>Announce</b> in the toolbar) are for the room only: neither address ever shows them.</li>
         <li>Both computers must be on the same network. If the firewall asks, allow Sanctum.</li>
       </ol>
     </fieldset>
@@ -3964,6 +3967,7 @@ const SHORTCUTS = [
   [`${MODK}1 … ${MODK}4`, 'Songs, Bible, Media, Presentations tabs'],
   [`${MODK}T`, 'Edit themes'],
   [`${MODK}Shift+O`, 'Projector on / off'],
+  [`${MODK}Shift+A`, 'Quick announcement on the projector (never on the live stream)'],
   [`${MODK}Shift+M`, 'Message to the stage display'],
   ['Live stream', null],
   [`${MODK}Alt+1`, 'Stream follows the settings (lower third / corner)'],
@@ -4656,6 +4660,7 @@ const COMMANDS = {
   'stream:auto': () => setStreamMode('auto'),
   'stream:full': () => setStreamMode('full'),
   'stream:off': () => setStreamMode('off'),
+  announce: () => openAnnounce(),
   stageMsg: () => openStageMsg(),
   'strap:hide': () => hideStrap(),
   'settings:remote': () => openSettings('remote'),

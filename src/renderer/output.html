@@ -5,20 +5,25 @@
 <title>Sanctum Output</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="announce.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
   #host { position: absolute; inset: 0; }
+  /* quick announcements go over everything, right to the edges of the screen */
+  #announce { position: absolute; inset: 0; }
   /* name captions sit on the 16:9 picture, wherever the screen puts it */
-  #names { position: absolute; left: 50%; top: 50%; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; transform: translate(-50%, -50%); pointer-events: none; transition: opacity .3s; }
+  #names { position: absolute; inset: 0; margin: auto; width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); pointer-events: none; }
   #names.off { opacity: 0; }
 </style>
 </head>
 <body>
 <div id="host"></div>
-<div id="names"></div>
+<div id="names" class="ann-moves"></div>
+<div id="announce"></div>
 <script src="render.js"></script>
 <script src="../shared/streamlayout.js"></script>
 <script src="streamview.js"></script>
+<script src="announce-view.js"></script>
 <script>
   const stage = new Render.LiveStage(document.getElementById('host'), { audio: true, report: (info) => api.video.reportTime(info) });
   const names = new StreamView(document.getElementById('names'));
@@ -43,6 +48,10 @@
     });
   });
   api.video.onControl((cmd) => stage.videoControl(cmd));
+
+  // Quick announcements come on their own channel, to this window only: never to the stream.
+  const announce = new AnnounceView(document.getElementById('announce'), { moves: [document.getElementById('host'), document.getElementById('names')] });
+  api.announce.onUpdate((a) => announce.update(a));
 </script>
 </body>
 </html>

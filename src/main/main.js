@@ -58,6 +58,7 @@ let operatorWin = null;
 let outputWin = null;
 let liveState = { kind: 'clear' };
 let strap = null; // the name caption on the stream: { name, role } or null
+let announce = null; // a quick announcement on the projector: { id, text, place } or null. Never given to stream.js.
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
@@ -137,7 +138,10 @@ function openOutput(displayId) {
       outputWin.showInactive();
     } else outputWin.show();
   });
-  outputWin.webContents.on('did-finish-load', () => sendOutput());
+  outputWin.webContents.on('did-finish-load', () => {
+    sendOutput();
+    sendAnnounce();
+  });
   outputWin.on('closed', () => {
     outputWin = null;
     operatorWin?.webContents.send('output:status', false);
@@ -145,6 +149,10 @@ function openOutput(displayId) {
   operatorWin?.webContents.send('output:status', true);
 }
 
+/** Quick announcements ("please move your car") go to the projector window and nowhere else: people watching online never see them. */
+function sendAnnounce() {
+  outputWin?.webContents.send('announce:update', announce);
+}
 function sendOutput() {
   const settings = store.getSettings();
   const cfg = { ...StreamLayout.DEFAULTS, ...(settings.stream || {}) };
@@ -262,6 +270,7 @@ function buildMenu() {
         item('Stream: Hide', 'stream:off', 'CmdOrCtrl+Alt+3'),
         item('Live Stream Settings…', 'settings:stream'),
         { type: 'separator' },
+        item('Quick Announcement…', 'announce', 'CmdOrCtrl+Shift+A'),
         item('Message to the Stage…', 'stageMsg', 'CmdOrCtrl+Shift+M'),
       ],
     },
@@ -504,6 +513,11 @@ ipcMain.handle('remote:qr', (_e, text) => require('qrcode').toString(String(text
 ipcMain.handle('strap:set', (_e, next) => {
   strap = next && next.name ? { name: String(next.name), role: String(next.role || '') } : null;
   sendOutput();
+  return true;
+});
+ipcMain.handle('announce:set', (_e, a) => {
+  announce = a && a.text ? { id: String(a.id || ''), text: String(a.text).slice(0, 200), place: String(a.place || 'top') } : null;
+  sendAnnounce();
   return true;
 });
 ipcMain.handle('stream:status', () => stream.status());

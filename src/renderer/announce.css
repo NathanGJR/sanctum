@@ -1,0 +1,33 @@
+/* Quick announcements ("please move your car"): over whatever the projector shows. Loaded by the projector page and the
+   console only. The stream page (stream.html) never loads this file or announce-view.js: announcements are not for it. */
+.ann-host { overflow: hidden; pointer-events: none; }
+.ann-canvas { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+.ann {
+  position: absolute; left: 0; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: 44px; padding: 34px 84px;
+  background: #0c1322; color: #fff; font-family: 'Montserrat', 'Helvetica Neue', Arial, sans-serif; line-height: 1.16;
+  transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .35s ease;
+}
+.ann.top { top: 0; border-bottom: 9px solid #f5b83d; box-shadow: 0 14px 50px rgba(0,0,0,.5); }
+.ann.bottom { bottom: 0; border-top: 9px solid #f5b83d; box-shadow: 0 -14px 50px rgba(0,0,0,.5); }
+.ann.top.out { transform: translate3d(0,-115%,0); }
+.ann.bottom.out { transform: translate3d(0,115%,0); }
+.ann.full { top: 0; bottom: 0; flex-direction: column; justify-content: center; gap: 56px; padding: 90px 130px; text-align: center; }
+.ann.full.out { opacity: 0; }
+.ann-ic { flex: none; width: 104px; height: 104px; display: grid; place-items: center; border-radius: 26px; background: #f5b83d; color: #0c1322; }
+.ann-ic svg { width: 64px; height: 64px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ann.full .ann-ic { width: 150px; height: 150px; border-radius: 38px; }
+.ann.full .ann-ic svg { width: 92px; height: 92px; }
+.ann-w { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ann.full .ann-w { flex: none; width: 100%; }
+.ann-h { margin-bottom: 8px; color: #f5b83d; font-weight: 700; font-size: 42px; }
+.ann-b { font-weight: 700; text-wrap: balance; }
+.ann.full .ann-h { margin-bottom: 26px; font-size: 66px; }
+
+/* The words, pictures and slides make room for a bar: they move over and get a little smaller, so it never covers them.
+   (.ann-moves is a name caption's box, which moves as one.) */
+.stage-host > .stage-content > .layer, .stage-host > .layer-full { transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+.ann-moves { transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
+.ann-top > .stage-content > .layer, .ann-top > .layer-full, .ann-moves.ann-top { transform-origin: 50% 100%; }
+.ann-bottom > .stage-content > .layer, .ann-bottom > .layer-full, .ann-moves.ann-bottom { transform-origin: 50% 0; }
+.ann-room > .stage-content > .layer, .ann-moves.ann-room { transform: scale(var(--ann-k, 1)); }
+.ann-room > .layer-full { transform: scale(var(--ann-m, 1)); }

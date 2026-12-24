@@ -97,6 +97,7 @@ if (api.team) {
     const was = TEAM.status.connected;
     TEAM.status = st;
     if (!st.connected) TEAM.remote = null;
+    self.annRemote?.(TEAM.remote);
     // Connected: the main computer's songs, Bible, playlist and screen open on this one (the Main computer tab)
     if (st.connected && !was) {
       MV.lists = {};
@@ -114,6 +115,7 @@ if (api.team) {
   api.team.onEvent(({ event, data }) => {
     if (event === 'remote') {
       TEAM.remote = data;
+      self.annRemote?.(data);
       teamPanelDraw?.();
       if (S.mode === 'main') mvLive();
     }
@@ -307,6 +309,7 @@ function buildMain() {
           <div class="preview mv-mirror" id="mvMirror"><iframe id="mvFrame" title="The main computer’s screen" tabindex="-1"></iframe></div>
           <div class="fkeys" id="mvKeys"><button data-c="wallpaper" title="Wallpaper on the main screen (F8)"><kbd>F8</kbd>Wallpaper</button><button data-c="hideText" title="Hide or show the words (F9)"><kbd>F9</kbd>Hide text</button><button data-c="black" title="Black screen (F10)"><kbd>F10</kbd>Black</button><button data-c="end" title="Clear the main screen (Esc)"><kbd>Esc</kbd>End</button></div>
           <div class="mv-stream"><span class="k">Stream</span><div class="seg small" id="mvStream"><button data-m="auto" title="Follow the main computer’s Settings → Live stream">Auto</button><button data-m="full" title="Full screen on the stream">Full</button><button data-m="off" title="Nothing from Sanctum on the stream: only the camera">Hide</button></div><span class="muted small mv-note" id="mvStreamNote"></span></div>
+          <div class="mv-stream mv-ann hidden" id="mvAnn"><span class="k">Notice</span><span class="v" id="mvAnnWhat"></span><span class="ann-left" id="mvAnnLeft"></span><button class="mini" id="mvAnnStop" title="Take the announcement off the main computer’s projector">${icon('x')}Take down</button></div>
         </div>
         <div class="pane mv-pl"><div class="pane-head"><span class="ttl">Playlist</span><span class="spacer"></span><span class="muted small mv-svc" id="mvSvc"></span></div><ol class="list" id="mvPlaylist"></ol></div>
         <div class="pane mv-more"><div class="scroll">
@@ -369,6 +372,7 @@ function buildMain() {
   $$('#mvPv button', root).forEach((b) => (b.onclick = () => ((MV.pv = b.dataset.pv), mvFrame())));
   $$('#mvKeys button', root).forEach((b) => (b.onclick = () => teamCmd({ cmd: b.dataset.c })));
   $$('#mvStream button', root).forEach((b) => (b.onclick = () => mvStreamMode(b.dataset.m)));
+  $('#mvAnnStop', root).onclick = () => annStop();
   const pl = $('#mvPlaylist', root);
   pl.onclick = (e) => {
     const li = e.target.closest('li[data-i]');
@@ -439,6 +443,7 @@ function mvFrame() {
   }
   $('#mvMirror').classList.toggle('stream', MV.pv === 'stream');
   $$('#mvPv button').forEach((b) => b.classList.toggle('active', b.dataset.pv === MV.pv));
+  self.annChanged?.(false); // a quick announcement shows over its projector's picture, not over its stream's
 }
 
 /** What the main computer shows now, its buttons, stream, playlist and names: after every change there. */
@@ -721,6 +726,7 @@ function paneTeam(p) {
         </div>
         <ul class="tips">
           <li>Once connected, the <b>Main</b> tab opens: the main computer’s songs, Bible, slides and photos (double-click one to show it on its screen), what it shows now with Back and Next, a live picture of its projector and stream, Wallpaper, Hide text, Black and End, the stream’s Auto, Full and Hide, its playlist and its names.</li>
+          <li><b>Announce</b> in the toolbar puts a quick announcement (“please move your car”) on the main computer’s projector, never on its live stream.</li>
           <li>Right-click a slide show or a photo here for <b>Show on the main computer</b>. Its pictures and videos go across by themselves; edit it here and show it again to update it there.</li>
           <li>The main computer keeps its own songs and Bible: this one shows them and works its screen, with the same keys (← → Space, F8, F9, F10, Esc) while the Main tab is open.</li>
         </ul>

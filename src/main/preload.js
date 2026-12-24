@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   lyrics: { search: invoke('lyrics:search') },
   settings: { get: invoke('settings:get'), save: invoke('settings:save') },
   live: { set: invoke('live:set'), onUpdate: on('live:update') },
+  announce: { set: invoke('announce:set'), onUpdate: on('announce:update') }, // the projector only, never the stream
   video: {
     control: invoke('video:control'),
     onControl: on('video:control'),

@@ -157,7 +157,7 @@ async function listen(gen) {
 const me = () => os.hostname().replace(/\.local$/i, '');
 const command = (msg) => post('/remote/cmd', { from: me(), ...msg }, 8000);
 /** A question for the main computer: a search, its songs, slides and photos, the Bible's books and a chapter. */
-const ask = (msg) => post('/remote/ask', msg, 10000);
+const ask = (msg) => post('/remote/ask', { from: me(), ...msg }, 10000);
 
 /** Every library file a slide show (or a photo or video) uses: pictures, videos, slides, and the photos and videos it names. */
 function filesOf(obj, mediaById) {

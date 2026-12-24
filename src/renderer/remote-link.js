@@ -105,6 +105,8 @@ function remoteState() {
     // For a second computer: what the live stream shows now (auto, full or off), and whether the stream is on.
     streamMode: S.streamMode || 'auto',
     streamOn: !!S.settings.stream?.enabled,
+    // A quick announcement on this projector. Only devices with the PIN get this; the stream is sent something else (sendOutput in main.js).
+    announce: self.annState?.() || null,
   };
 }
 let remoteQueued = false;
@@ -201,6 +203,7 @@ api.remote.onAsk(async (m) => {
       return { title: `${book.name} ${+m.chapter}`, trans: (S.trans || '').toUpperCase(), chapters: book.chapters.length, verses: ch.map((text, i) => ({ v: i + 1, text })).filter((x) => x.text) };
     }
   }
+  if (m.q === 'announce') return self.annAnswer(m); // a second computer's quick announcement (announce-link.js)
   if (/^team/.test(m.q || '') && self.teamAnswer) return self.teamAnswer(m); // a second computer (team-link.js)
   return {};
 });
