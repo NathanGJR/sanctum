@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Sanctum's arched window, as a wall of four monitors: three lit, one on air. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3936"/><stop offset="1" stop-color="#1b1b19"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="262" x2="0" y2="770" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbe3ad"/><stop offset="1" stop-color="#e0a24a"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="4"/>
+  <g fill="url(#gold)">
+    <path d="M498 252 V516 H322 V436 A190 184 0 0 1 498 252 Z"/>
+    <path d="M526 252 V516 H702 V436 A190 184 0 0 0 526 252 Z"/>
+    <path d="M322 544 H498 V750 H322 Z"/>
+  </g>
+  <path d="M526 544 H702 V750 H526 Z" fill="#d8392b"/>
+  <rect x="282" y="778" width="460" height="28" fill="#e0a24a"/>
+</svg>
