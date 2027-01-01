@@ -8,18 +8,25 @@
 <link rel="stylesheet" href="announce.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  /* the part of the projector's picture Sanctum uses (Settings > General > Fit the projector); black around it */
+  #screen { position: absolute; inset: 0; overflow: hidden; container-type: size; }
+  #guide { position: absolute; inset: 0; border: 6px solid #f5b83d; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #guide.on { opacity: 1; }
   #host { position: absolute; inset: 0; }
   /* quick announcements go over everything, right to the edges of the screen */
   #announce { position: absolute; inset: 0; }
   /* name captions sit on the 16:9 picture, wherever the screen puts it */
-  #names { position: absolute; inset: 0; margin: auto; width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); pointer-events: none; }
+  #names { position: absolute; inset: 0; margin: auto; width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); pointer-events: none; }
   #names.off { opacity: 0; }
 </style>
 </head>
 <body>
-<div id="host"></div>
-<div id="names" class="ann-moves"></div>
-<div id="announce"></div>
+<div id="screen">
+  <div id="host"></div>
+  <div id="names" class="ann-moves"></div>
+  <div id="announce"></div>
+  <div id="guide"></div>
+</div>
 <script src="render.js"></script>
 <script src="../shared/streamlayout.js"></script>
 <script src="streamview.js"></script>
@@ -28,11 +35,29 @@
   const stage = new Render.LiveStage(document.getElementById('host'), { audio: true, report: (info) => api.video.reportTime(info) });
   const names = new StreamView(document.getElementById('names'));
 
+  // Fit the projector: each side comes in by a share of the screen. A frame shows the edges for a moment after a change.
+  let fitKey = null;
+  let guideTimer;
+  function fitScreen(f) {
+    const side = (v) => Math.min(40, Math.max(0, +v || 0));
+    const box = ['t', 'r', 'b', 'l'].map((k) => side((f || {})[k]) + '%').join(' ');
+    if (box === fitKey) return;
+    document.getElementById('screen').style.inset = box;
+    if (fitKey !== null) {
+      const guide = document.getElementById('guide');
+      guide.classList.add('on');
+      clearTimeout(guideTimer);
+      guideTimer = setTimeout(() => guide.classList.remove('on'), 4000);
+    }
+    fitKey = box;
+  }
+
   // Apply updates strictly in order; when the slide fonts change, give them a moment to load first
   // so the first slide in a new font never visibly re-flows.
   let queue = Promise.resolve();
   let fontKey = '';
   api.live.onUpdate(({ state, settings, strap }) => {
+    fitScreen(settings.screenFit);
     // The name caption: the same design as on the stream; it steps aside for a black screen.
     const cfg = { ...StreamLayout.DEFAULTS, ...(settings.stream || {}) };
     names.updateStrap(strap || null, cfg, 'off', 400, (state.style || {}).accent);

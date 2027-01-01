@@ -3528,6 +3528,11 @@ function paneGeneral(p) {
       <div class="slider-row"><span>Speed</span><input type="range" id="sTr" min="0" max="1200" step="50" value="${st.transitionMs}"><span class="v" id="sTrV"></span></div>
       <div class="ctl-row"><span>Plain colour</span><div class="color-row"><input type="color" id="sBg" value="${esc(st.bgColor)}">shown when a theme has no background</div></div>
     </fieldset>
+    <fieldset><legend>Fit the projector</legend>
+      <p class="lead" style="margin:0 0 8px">If the picture spills off the screen or wall, bring its sides in until it fits. Turn the projector on first; a yellow frame shows the edges there while you adjust. The live stream does not change.</p>
+      ${[['all', 'All sides'], ['l', 'Left'], ['r', 'Right'], ['t', 'Top'], ['b', 'Bottom']].map(([k, n]) => `<div class="slider-row"><span>${n}</span><input type="range" data-fit="${k}" min="0" max="40" step="0.5"><span class="v" data-fitv="${k}"></span></div>`).join('')}
+      <button class="btn" id="sFitReset">Use the whole screen</button>
+    </fieldset>
     <fieldset><legend>Wallpaper (F8)</legend>
       <p class="lead" style="margin:0 0 8px">Shown with <kbd>F8</kbd>, and after <kbd>Esc</kbd> or <kbd>Shift</kbd>+<kbd>F8</kbd> end the presentation. Your church logo works well here.</p>
       <div class="ctl-row"><span>Picture</span><div>${bgBtnHtml('sWall')}</div></div>
@@ -3562,6 +3567,22 @@ function paneGeneral(p) {
     })
   );
   $('#sBg', p).oninput = (e) => setSetting({ bgColor: e.target.value });
+  // Fit the projector: how far each side comes in, in % of the screen (output.html applies it)
+  const sides = ['l', 'r', 't', 'b'];
+  const fitNow = () => Object.fromEntries(sides.map((k) => [k, +(S.settings.screenFit || {})[k] || 0]));
+  const showFit = () => {
+    const f = fitNow();
+    const at = { ...f, all: Math.min(...sides.map((k) => f[k])) };
+    $$('[data-fit]', p).forEach((r) => (r.value = at[r.dataset.fit]));
+    $$('[data-fitv]', p).forEach((v) => (v.textContent = at[v.dataset.fitv] + '%'));
+  };
+  $$('[data-fit]', p).forEach((r) => (r.oninput = () => {
+    const v = +r.value;
+    setSetting({ screenFit: r.dataset.fit === 'all' ? { l: v, r: v, t: v, b: v } : { ...fitNow(), [r.dataset.fit]: v } });
+    showFit();
+  }));
+  $('#sFitReset', p).onclick = () => (setSetting({ screenFit: { l: 0, r: 0, t: 0, b: 0 } }), showFit());
+  showFit();
   const ln = $('#sLines', p);
   const showLn = () => ($('#sLinesV', p).textContent = +ln.value ? 'up to ' + ln.value : 'as written');
   showLn();

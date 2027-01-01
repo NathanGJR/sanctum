@@ -104,6 +104,10 @@ Changes reach the stream as they happen; nothing is polled. Stream videos stay i
 
 **Caption design** (same page): the style (accent edge, rounded, underline, two-tone or text only), where it sits (lower left, middle or right, or upper left or right), size, font, box colour and how solid it is (or the lower-third colour), accent colour (or the theme's), name colour, role in capitals, and how it comes in (wipe, rise or fade). The preview plays every change, with or without a verse below it, and a caption already on the stream changes straight away.
 
+## Fit the projector
+
+If the picture spills off the screen or wall, open **Settings → General → Fit the projector** on the computer the projector is plugged into and bring in any side, or all of them together. A yellow frame shows the edges on the projector while you adjust. The rest of the projector's picture stays black, words and pictures keep their shape, and the live stream does not change.
+
 ## Quick announcements
 
 **Announce** (toolbar, or ⌘/Ctrl+Shift+A) puts a short message in front of the people in the room: *Please move your car: silver Corolla, ABC 123*. Pick a starter (move a car, lights on, parent needed, found item, silence phones) or type your own, and press Enter.
