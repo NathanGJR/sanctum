@@ -2,6 +2,10 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.1.2
+
+- **Fit the projector leaves what's live alone:** moving the sliders only resizes the picture on the projector. The live slide is not sent out again, and nothing goes to the live stream. The yellow frame shows only when no slide is live, so it never lands on top of a song or verse.
+
 ## 1.1.1
 
 - **Fit the projector:** if the picture spills off the screen or wall, go to **Settings → General → Fit the projector** and bring in the left, right, top or bottom, or all sides together. A yellow frame on the projector shows the edges while you adjust. **Use the whole screen** puts it back. The live stream does not change.
