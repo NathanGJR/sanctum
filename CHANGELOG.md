@@ -2,6 +2,10 @@
 
 Each version's notes show in Sanctum's update notice (Settings → Updates). Newest first.
 
+## 1.1.1
+
+- **Fit the projector:** if the picture spills off the screen or wall, go to **Settings → General → Fit the projector** and bring in the left, right, top or bottom, or all sides together. A yellow frame on the projector shows the edges while you adjust. **Use the whole screen** puts it back. The live stream does not change.
+
 ## 1.1.0
 
 - **Quick announcements:** need someone to move their car? Click **Announce** in the toolbar (⌘/Ctrl+Shift+A), pick **Move a car**, **Lights on**, **Parent needed**, **Found item** or **Silence phones**, or type your own, and press Enter. It shows on the projector straight away.
