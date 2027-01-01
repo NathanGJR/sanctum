@@ -3529,7 +3529,7 @@ function paneGeneral(p) {
       <div class="ctl-row"><span>Plain colour</span><div class="color-row"><input type="color" id="sBg" value="${esc(st.bgColor)}">shown when a theme has no background</div></div>
     </fieldset>
     <fieldset><legend>Fit the projector</legend>
-      <p class="lead" style="margin:0 0 8px">If the picture spills off the screen or wall, bring its sides in until it fits. Turn the projector on first; a yellow frame shows the edges there while you adjust. The live stream does not change.</p>
+      <p class="lead" style="margin:0 0 8px">If the picture spills off the screen or wall, bring its sides in until it fits. Turn the projector on first. When nothing is live, a yellow frame shows the edges there while you adjust. Only the projector changes, never the live stream.</p>
       ${[['all', 'All sides'], ['l', 'Left'], ['r', 'Right'], ['t', 'Top'], ['b', 'Bottom']].map(([k, n]) => `<div class="slider-row"><span>${n}</span><input type="range" data-fit="${k}" min="0" max="40" step="0.5"><span class="v" data-fitv="${k}"></span></div>`).join('')}
       <button class="btn" id="sFitReset">Use the whole screen</button>
     </fieldset>
@@ -3570,6 +3570,14 @@ function paneGeneral(p) {
   // Fit the projector: how far each side comes in, in % of the screen (output.html applies it)
   const sides = ['l', 'r', 't', 'b'];
   const fitNow = () => Object.fromEntries(sides.map((k) => [k, +(S.settings.screenFit || {})[k] || 0]));
+  // on its own channel, not setSetting: that would build the live slide again and send it to the projector and the stream
+  let fitTimer;
+  const setFit = (f) => {
+    S.settings.screenFit = f;
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => api.fit.set(f), 60);
+    showFit();
+  };
   const showFit = () => {
     const f = fitNow();
     const at = { ...f, all: Math.min(...sides.map((k) => f[k])) };
@@ -3578,10 +3586,9 @@ function paneGeneral(p) {
   };
   $$('[data-fit]', p).forEach((r) => (r.oninput = () => {
     const v = +r.value;
-    setSetting({ screenFit: r.dataset.fit === 'all' ? { l: v, r: v, t: v, b: v } : { ...fitNow(), [r.dataset.fit]: v } });
-    showFit();
+    setFit(r.dataset.fit === 'all' ? { l: v, r: v, t: v, b: v } : { ...fitNow(), [r.dataset.fit]: v });
   }));
-  $('#sFitReset', p).onclick = () => (setSetting({ screenFit: { l: 0, r: 0, t: 0, b: 0 } }), showFit());
+  $('#sFitReset', p).onclick = () => setFit({ l: 0, r: 0, t: 0, b: 0 });
   showFit();
   const ln = $('#sLines', p);
   const showLn = () => ($('#sLinesV', p).textContent = +ln.value ? 'up to ' + ln.value : 'as written');

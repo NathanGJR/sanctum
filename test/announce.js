@@ -1,11 +1,12 @@
-// Quick announcements: `npm run test:announce` (uses throwaway data folders). Three parts run side by side:
+// Quick announcements: `npm run test:announce` (uses throwaway data folders). Four parts run side by side:
 //   stream — they never reach anything the live stream can open: the overlay, the portrait overlay and the projector copy
 //            are photographed before and during announcements, and all the server sends without a PIN is read and searched
 //   room   — how they look and behave on the projector: the timer, black, long ones, other screen shapes, name captions
 //   second — a second copy of Sanctum announces on the first one's projector, as a second computer does
+//   fit    — Settings > General > Fit the projector changes the projector's picture and nothing that is live
 const { spawn } = require('child_process');
 if (!process.versions.electron) {
-  const parts = ['stream', 'room', 'second'].map(
+  const parts = ['stream', 'room', 'second', 'fit'].map(
     (part) =>
       new Promise((done) => {
         const child = spawn(require('electron'), [__filename], { env: { ...process.env, ANN_PART: part }, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -28,7 +29,7 @@ const http = require('http');
 
 const HELPER = process.env.ANN_ROLE === 'helper';
 const PART = process.env.ANN_PART;
-const PORT = { stream: 7793, room: 7794, second: 7795 }[PART];
+const PORT = { stream: 7793, room: 7794, second: 7795, fit: 7796 }[PART];
 const PIN = '4821';
 const OUT = path.join(__dirname, 'out');
 fs.mkdirSync(OUT, { recursive: true });
@@ -237,6 +238,49 @@ async function roomPart(op) {
   check('switching the projector off ends it', await run(op, '!S.announce'));
 }
 
+async function fitPart(op) {
+  const out = await setUp(op);
+  const logs = ['/events', '/stage/events?id=abcdef13&name=Pulpit'].map(listen);
+  const overlay = await page('/overlay', 1280, 720);
+  await wait(1200);
+  const sizes = logs.map((l) => l.text.length);
+  const before = await shot(overlay);
+  const drag = (side, v) => run(op, `(() => { const r = $('[data-fit="${side}"]'); r.value = ${v}; r.dispatchEvent(new Event('input')); })()`);
+  const area = () => run(out, `(() => { const r = document.querySelector('#screen').getBoundingClientRect(); const pc = (v, of) => Math.round((v / of) * 1000) / 10; return [pc(r.left, innerWidth), pc(innerWidth - r.right, innerWidth), pc(r.top, innerHeight), pc(innerHeight - r.bottom, innerHeight)].join(' '); })()`);
+  const framed = () => run(out, `document.querySelector('#guide').classList.contains('on')`);
+  await run(op, `window.liveWas = S.live; openSettings('general')`);
+  await run(out, `window.changes = 0; new MutationObserver((l) => (window.changes += l.filter((m) => m.addedNodes.length).length)).observe(document.querySelector('#host'), { childList: true, subtree: true })`);
+  await drag('all', 10);
+  await wait(400);
+  check('All sides brings every side in', (await area()) === '10 10 10 10', await area());
+  await drag('r', 20);
+  await wait(500);
+  check('Right brings in only the right', (await area()) === '10 20 10 10', await area());
+  check('no yellow frame over a live song', !(await framed()));
+  check('the live song was not built again', (await run(op, 'S.live === window.liveWas')) && (await run(out, 'window.changes')) === 0);
+  check('nothing was sent to the stream or the stage display', logs.every((l, i) => l.text.length === sizes[i] && sizes[i] > 200), sizes.join(', ') + ' characters before and after');
+  check('the stream picture is exactly the same', differ(before, await shot(overlay)) === 0);
+  await shot(out, 'fit-projector');
+  await op.webContents.executeJavaScript(`$('[data-fit="all"]').closest('fieldset').scrollIntoView({ block: 'center' })`);
+  await wait(300);
+  await shot(op, 'fit-settings');
+  // Another setting saved afterwards, and the projector off and on again: the fit stays
+  await run(op, `setSetting({ transitionMs: 200 })`);
+  await wait(500);
+  await run(op, 'api.output.close()');
+  await wait(500);
+  await run(op, `api.output.open($('#displaySel').value)`);
+  await wait(1500);
+  const again = BrowserWindow.getAllWindows().find((w) => /output\.html/.test(w.webContents.getURL()));
+  const kept = await run(again, `document.querySelector('#screen').style.inset`);
+  check('the fit is kept when the projector is switched off and on', kept === '10% 20% 10% 10%', kept);
+  await run(op, `api.live.set({ content: null })`);
+  await wait(200);
+  await run(op, `$('#sFitReset').click()`);
+  await wait(400);
+  check('Use the whole screen puts it back, with the frame when nothing is live', await run(again, `parseFloat(document.querySelector('#screen').style.inset) === 0 && document.querySelector('#guide').classList.contains('on')`));
+}
+
 async function secondPart(op) {
   const out = await setUp(op);
   const open = listen('/events');
@@ -288,7 +332,7 @@ app.whenReady().then(async () => {
     op.setFocusable(false);
     op.showInactive();
     watch(op, 'console');
-    await (HELPER ? helper : { stream: streamPart, room: roomPart, second: secondPart }[PART])(op);
+    await (HELPER ? helper : { stream: streamPart, room: roomPart, second: secondPart, fit: fitPart }[PART])(op);
     check('no errors in the pages', !errors.length, errors.slice(0, 3).join(' | '));
   } catch (e) {
     check('ran to the end', false, e.stack);

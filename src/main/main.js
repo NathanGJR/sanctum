@@ -139,6 +139,7 @@ function openOutput(displayId) {
     } else outputWin.show();
   });
   outputWin.webContents.on('did-finish-load', () => {
+    sendFit();
     sendOutput();
     sendAnnounce();
   });
@@ -152,6 +153,10 @@ function openOutput(displayId) {
 /** Quick announcements ("please move your car") go to the projector window and nowhere else: people watching online never see them. */
 function sendAnnounce() {
   outputWin?.webContents.send('announce:update', announce);
+}
+/** How the picture fits the projector's screen goes to the projector window only. What is live, and the stream, are not sent again. */
+function sendFit() {
+  outputWin?.webContents.send('fit:update', store.getSettings().screenFit || null);
 }
 function sendOutput() {
   const settings = store.getSettings();
@@ -514,6 +519,10 @@ ipcMain.handle('strap:set', (_e, next) => {
   strap = next && next.name ? { name: String(next.name), role: String(next.role || '') } : null;
   sendOutput();
   return true;
+});
+ipcMain.handle('fit:set', (_e, screenFit) => {
+  store.saveSettings({ ...store.getSettings(), screenFit });
+  sendFit();
 });
 ipcMain.handle('announce:set', (_e, a) => {
   announce = a && a.text ? { id: String(a.id || ''), text: String(a.text).slice(0, 200), place: String(a.place || 'top') } : null;

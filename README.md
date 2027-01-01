@@ -106,7 +106,7 @@ Changes reach the stream as they happen; nothing is polled. Stream videos stay i
 
 ## Fit the projector
 
-If the picture spills off the screen or wall, open **Settings → General → Fit the projector** on the computer the projector is plugged into and bring in any side, or all of them together. A yellow frame shows the edges on the projector while you adjust. The rest of the projector's picture stays black, words and pictures keep their shape, and the live stream does not change.
+If the picture spills off the screen or wall, open **Settings → General → Fit the projector** on the computer the projector is plugged into and bring in any side, or all of them together. When nothing is live, a yellow frame shows the edges on the projector while you adjust. The rest of the projector's picture stays black, words and pictures keep their shape, and the live stream does not change.
 
 ## Quick announcements
 
